@@ -20,7 +20,7 @@ public final class InterruptController {
 
     private func pending(_ core: Int) -> UInt64 {
         var p = level | forced
-        if machine.mailboxes[core] & 0x2000_0000 != 0 || machine.mailboxStatus != 0 && core == 0 { p |= 1 << 4 }
+        if machine.mailboxes[core] & 0x2000_0000 != 0 { p |= 1 << 4 }
         if (p & enabled[core]) >> 32 != 0 { p |= 1 << 30 }
         return p
     }

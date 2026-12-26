@@ -215,9 +215,9 @@ public final class BCM2722 {
         machine.trace.video("display op \(opcode) " + p.map { String($0, radix: 16) }.joined(separator: " "))
         let handle = nextHandle
         switch opcode {
-        case 8 where p.count >= 3: // resource create: type, width, height, pitch
+        case 8 where p.count >= 5: // resource create: name, format, width, height, pitch
             nextHandle += 1
-            let w = Int(p[1]), h = Int(p[2]), pitch = p.count > 3 && p[3] != 0 ? Int(p[3]) : w * 2
+            let w = Int(p[2] & 0xFFFF), h = Int(p[3] & 0xFFFF), pitch = Int(p[4] & 0xFFFF)
             let address = Self.surfaces + nextSurface
             nextSurface &+= UInt32(truncatingIfNeeded: (pitch * h + 0xFFF) & ~0xFFF)
             resources[handle] = Resource(width: w, height: h, pitch: pitch, address: address)
