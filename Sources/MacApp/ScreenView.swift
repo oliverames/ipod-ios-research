@@ -1,12 +1,18 @@
 import AppKit
 import IPodCore
+import SwiftUI
 
-/// Shows the LCD as large as the window allows, with crisp pixels at any size.
+/// Shows the LCD as large as the window allows, with crisp pixels at any size,
+/// and turns keys, trackpad and mouse into the iPod's controls.
 final class ScreenView: NSView {
     static let native = NSSize(width: BCM2722.width, height: BCM2722.height)
-    static let margin: CGFloat = 20
+    static let bezelWidth: CGFloat = 10
 
-    var onPress: ((Bool) -> Void)?
+    weak var session: Session?
+    var swipes = true, speed = 1.0, reversed = false
+    private var monitor: Any?
+    private var held: [Int: Action] = [:]
+    private var keysDown: Set<UInt16> = []
     private let bezel = CALayer(), picture = CALayer()
     private var pixels: [UInt16]?
     private var scale = 0
@@ -30,17 +36,18 @@ final class ScreenView: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
         setAccessibilityLabel("iPod screen")
-        setAccessibilityHelp("Use the arrow keys to scroll, Return to select, and Escape for Menu.")
+        updateAccessibility()
     }
     required init?(coder: NSCoder) { fatalError() }
 
     override var acceptsFirstResponder: Bool { true }
+    override var focusRingType: NSFocusRingType { get { .none } set {} }
     override var mouseDownCanMoveWindow: Bool { false }
     override var wantsUpdateLayer: Bool { true }
+    private var fullScreen: Bool { window?.styleMask.contains(.fullScreen) == true }
 
     var screenFrame: NSRect {
-        let full = window?.styleMask.contains(.fullScreen) == true
-        let inset = full ? 0 : Self.margin
+        let inset = fullScreen ? 0 : Self.bezelWidth
         let room = bounds.insetBy(dx: inset, dy: inset)
         let fit = max(0.1, min(room.width / Self.native.width, room.height / Self.native.height))
         let size = NSSize(width: Self.native.width * fit, height: Self.native.height * fit)
@@ -55,25 +62,26 @@ final class ScreenView: NSView {
 
     override func updateLayer() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            let full = window?.styleMask.contains(.fullScreen) == true
-            layer?.backgroundColor = full ? NSColor.black.cgColor : NSColor.windowBackgroundColor.cgColor
             bezel.borderColor = NSColor.separatorColor.cgColor
-            bezel.borderWidth = full ? 0 : 1
+            bezel.borderWidth = fullScreen ? 0 : 1
         }
     }
 
     private func place() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let full = window?.styleMask.contains(.fullScreen) == true
-        bezel.frame = full ? screenFrame : screenFrame.insetBy(dx: -8, dy: -8)
-        bezel.cornerRadius = full ? 0 : 10
-        picture.frame = full ? bezel.bounds : bezel.bounds.insetBy(dx: 8, dy: 8)
+        let edge = fullScreen ? 0 : Self.bezelWidth
+        bezel.frame = screenFrame.insetBy(dx: -edge, dy: -edge)
+        bezel.cornerRadius = fullScreen ? 0 : 14
+        picture.frame = bezel.bounds.insetBy(dx: edge, dy: edge)
         CATransaction.commit()
         needsDisplay = true
         let wanted = Int((picture.bounds.width * (window?.backingScaleFactor ?? 2) / Self.native.width).rounded(.up))
         if min(8, max(1, wanted)) != scale { scale = min(8, max(1, wanted)); render() }
     }
+
+    /// The panel at its own size.
+    var small: CGImage? { pixels.flatMap { Self.image($0, 1) } }
 
     /// Repeats each pixel a whole number of times, then lets the layer shrink
     /// the result slightly. Uneven window sizes stay sharp and even that way.
@@ -116,8 +124,104 @@ final class ScreenView: NSView {
         CATransaction.commit()
     }
 
-    override func mouseDown(with event: NSEvent) {
-        if screenFrame.contains(convert(event.locationInWindow, from: nil)) { onPress?(true) } else { window?.performDrag(with: event) }
+    // MARK: Input
+
+    private var accepting: Bool {
+        guard let window, let session else { return false }
+        return session.controllable && window.isKeyWindow && window.attachedSheet == nil && (window.firstResponder === self || window.firstResponder === window)
     }
-    override func mouseUp(with event: NSEvent) { onPress?(false) }
+
+    /// Keys come through here rather than as menu shortcuts so that a held key
+    /// is a held button.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
+        NotificationCenter.default.removeObserver(self)
+        guard let window else { return }
+        window.makeFirstResponder(self)
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .scrollWheel, .flagsChanged]) { [weak self] e in
+            guard let self, e.window === self.window else { return e }
+            switch e.type {
+            case .scrollWheel: return self.scroll(e) ? nil : e
+            case .flagsChanged:
+                if !e.modifierFlags.isDisjoint(with: [.command, .control, .option]) { self.releaseAll() }
+                return e
+            default: return self.key(e) ? nil : e
+            }
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(lostFocus), name: NSWindow.didResignKeyNotification, object: window)
+        NotificationCenter.default.addObserver(self, selector: #selector(lostFocus), name: NSMenu.didBeginTrackingNotification, object: nil)
+    }
+    @objc private func lostFocus() { if session?.resetting != true { releaseAll() } }
+    private func releaseAll() { held = [:]; keysDown = []; session?.releaseAll() }
+
+    private func key(_ e: NSEvent) -> Bool {
+        let down = e.type == .keyDown
+        guard var action = Control.byKey[e.keyCode] else { return false }
+        if !down {
+            guard keysDown.remove(e.keyCode) != nil else { return false }
+            session?.perform(action, down: false)
+            return true
+        }
+        guard accepting, e.modifierFlags.isDisjoint(with: [.command, .control, .option]) else { return false }
+        NSCursor.setHiddenUntilMouseMoves(true)
+        if e.isARepeat { return true }
+        if action == .menu, e.modifierFlags.contains(.shift) { action = .mainMenu; session?.perform(action); return true }
+        keysDown.insert(e.keyCode)
+        session?.perform(action, down: true)
+        return true
+    }
+
+    private func scroll(_ e: NSEvent) -> Bool {
+        guard accepting else { return false }
+        let turn = (reversed ? -1 : 1) * speed
+        guard e.hasPreciseScrollingDeltas else {
+            session?.scroll(notches: Double(e.scrollingDeltaY) * (reversed ? -1 : 1))
+            return true
+        }
+        let phase: WheelInput.ScrollPhase?
+        if e.phase.isEmpty && e.momentumPhase.isEmpty { phase = nil }
+        else if !e.momentumPhase.isEmpty { phase = .coasting }
+        else if e.phase.contains(.mayBegin) || e.phase.contains(.began) { phase = .began }
+        else if !e.phase.isDisjoint(with: [.ended, .cancelled]) { phase = .ended }
+        else { phase = .moved }
+        // A swipe reads the same way round whichever way scrolling is set.
+        let dx = Double(e.scrollingDeltaX)
+        session?.scroll(dx: e.isDirectionInvertedFromDevice ? dx : -dx, dy: Double(e.scrollingDeltaY) * turn, phase: phase)
+        return true
+    }
+
+    private func press(_ e: NSEvent, _ a: Action?) -> Bool {
+        guard let a, screenFrame.contains(convert(e.locationInWindow, from: nil)) else { return false }
+        window?.makeFirstResponder(self)
+        guard accepting else { return true }
+        held[e.buttonNumber] = a
+        session?.perform(a, down: true)
+        return true
+    }
+    private func letGo(_ e: NSEvent) { if let a = held.removeValue(forKey: e.buttonNumber) { session?.perform(a, down: false) } }
+
+    override func mouseDown(with e: NSEvent) { if !press(e, .select) { window?.performDrag(with: e) } }
+    override func mouseUp(with e: NSEvent) { letGo(e) }
+    override func rightMouseDown(with e: NSEvent) { if !press(e, Control.byButton[1]) { super.rightMouseDown(with: e) } }
+    override func rightMouseUp(with e: NSEvent) { letGo(e) }
+    override func otherMouseDown(with e: NSEvent) { if !press(e, Control.byButton[e.buttonNumber]) { super.otherMouseDown(with: e) } }
+    override func otherMouseUp(with e: NSEvent) { letGo(e) }
+
+    // MARK: Accessibility
+
+    func updateAccessibility() {
+        setAccessibilityValue(session?.statusText)
+        setAccessibilityHelp("\(Control.of(.scrollUp).keyText) and \(Control.of(.scrollDown).keyText) scroll, \(Control.of(.select).keyText) selects, \(Control.of(.menu).keyText) goes back.")
+        setAccessibilityCustomActions([Action.scrollUp, .scrollDown, .select, .menu, .mainMenu, .play, .previous, .next, .hold].map { a in
+            NSAccessibilityCustomAction(name: Control.of(a).title) { [weak self] in self?.session?.perform(a); return self?.session?.controllable == true }
+        })
+    }
+}
+
+/// Hosts a session's screen. The view belongs to the session, so it keeps its picture.
+struct ScreenHost: NSViewRepresentable {
+    let session: Session
+    func makeNSView(context: Context) -> ScreenView { session.screen }
+    func updateNSView(_ v: ScreenView, context: Context) {}
 }

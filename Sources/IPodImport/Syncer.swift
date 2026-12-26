@@ -11,13 +11,20 @@ public final class Syncer {
     public struct Progress: Equatable, Sendable {
         public enum Phase: Sendable { case looking, music, games, finishing }
         public var phase = Phase.looking, done = 0, total = 0, current = "", freeBytes = 0
+        public init(phase: Phase = .looking, done: Int = 0, total: Int = 0, current: String = "", freeBytes: Int = 0) {
+            self.phase = phase; self.done = done; self.total = total; self.current = current; self.freeBytes = freeBytes
+        }
     }
     public struct Skipped: Codable, Equatable, Hashable, Sendable {
         public let path: String, reason: String
+        /// The file as it was, so that it is not checked again until it changes.
+        public var source = ""
         public var name: String { (path as NSString).lastPathComponent }
     }
     public struct Outcome: Sendable {
-        public var songs = 0, added = 0, removed = 0, converted = 0, games: [Game] = [], freeBytes = 0, skipped: [Skipped] = [], cancelled = false
+        /// False when the iPod already matched, in which case nothing was written.
+        public var changed = false
+        public var songs = 0, added = 0, removed = 0, converted = 0, games: [Game] = [], freeBytes = 0, totalBytes = 0, skipped: [Skipped] = [], cancelled = false
     }
     public enum Failure: LocalizedError {
         case unreadable(String)
@@ -48,8 +55,19 @@ public final class Syncer {
         return out.sorted { $0.url.path.localizedStandardCompare($1.url.path) == .orderedAscending }
     }
 
+    /// How many audio files a folder holds, and their size.
+    public static func count(_ folder: URL) -> (files: Int, bytes: Int) {
+        let walk = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles, .skipsPackageDescendants])
+        var n = 0, bytes = 0
+        while let f = walk?.nextObject() as? URL {
+            guard playable.union(other).contains(f.pathExtension.lowercased()) else { continue }
+            n += 1; bytes += (try? f.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        }
+        return (n, bytes)
+    }
+
     /// `music` or `games` left out means that part stays as it is.
-    public func run(music: [URL]?, games: [URL]?, limit: Int? = nil, cancelled: @escaping @Sendable () -> Bool = { false },
+    public func run(music: [URL]?, games: [URL]?, skipped known: [Skipped] = [], limit: Int? = nil, cancelled: @escaping @Sendable () -> Bool = { false },
                     report: @escaping @Sendable (Progress) -> Void) async throws -> Outcome {
         var result = Outcome(), p = Progress(freeBytes: storage.volume.freeBytes)
         report(p)
@@ -66,7 +84,9 @@ public final class Syncer {
             result.removed = gone.count
             let have = Set(storage.tracks.map(\.source))
             var songs = Set(storage.tracks.map(Self.identity))
-            let new = found.filter { !have.contains($0.source) }
+            let rejected = Dictionary(known.filter { !$0.source.isEmpty }.map { ($0.source, $0) }, uniquingKeysWith: { a, _ in a })
+            result.skipped = found.compactMap { rejected[$0.source] }
+            let new = found.filter { !have.contains($0.source) && rejected[$0.source] == nil }
             p.phase = .music; p.total = new.count
             report(p)
             let width = max(4, ProcessInfo.processInfo.activeProcessorCount)
@@ -82,9 +102,11 @@ public final class Syncer {
                 for (f, r) in zip(part, ready) {
                     if cancelled() { result.cancelled = true; break adding }
                     p.current = f.url.deletingPathExtension().lastPathComponent
-                    func skip(_ why: String) { result.skipped.append(Skipped(path: f.url.path, reason: why)) }
+                    func skip(_ why: String, remember: Bool = false) {
+                        result.skipped.append(Skipped(path: f.url.path, reason: why, source: remember ? f.source : ""))
+                    }
                     switch r {
-                    case .failure(let why): skip(why.text)
+                    case .failure(let why): skip(why.text, remember: true)
                     case .success(let s):
                         defer { if s.file != f.url { try? FileManager.default.removeItem(at: s.file) } }
                         // Leave room for the databases and what the iPod writes itself.
@@ -108,7 +130,7 @@ public final class Syncer {
         if let games, !result.cancelled {
             let found = games.flatMap(Game.find), have = Set(storage.gamesOnIPod()), usable = found.filter(\.runsOnVideo)
             p = Progress(phase: .games, total: found.count, freeBytes: storage.volume.freeBytes)
-            for id in have.subtracting(usable.map(\.id)) { try storage.removeGame(id) }
+            for id in have.subtracting(usable.map(\.id)) { try storage.removeGame(id); result.changed = true }
             for g in found {
                 if cancelled() { result.cancelled = true; break }
                 p.current = g.name
@@ -117,17 +139,19 @@ public final class Syncer {
                 if !g.runsOnVideo { skip("Not made for this iPod") }
                 else if have.contains(g.id) { result.games.append(g) }
                 else if storage.volume.freeBytes < g.bytes + 50_000_000 { skip("The iPod is full") }
-                else { try storage.add(g); result.games.append(g) }
+                else { try storage.add(g); result.games.append(g); result.changed = true }
                 p.done += 1
                 p.freeBytes = storage.volume.freeBytes
                 report(p)
             }
         }
+        result.changed = result.changed || result.added + result.removed > 0
         p.phase = .finishing
         report(p)
-        try storage.save()
+        if result.changed { try storage.save() }
         result.songs = storage.tracks.count
         result.freeBytes = storage.volume.freeBytes
+        result.totalBytes = storage.volume.totalBytes
         return result
     }
 

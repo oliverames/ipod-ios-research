@@ -29,7 +29,7 @@ targets.append(.executableTarget(name: "iPodSimulator", dependencies: ["IPodCore
 
 let package = Package(
     name: "iPodSim",
-    platforms: [.macOS(.v15)],
+    platforms: [.macOS("27.0")],
     products: products,
     targets: targets
 )

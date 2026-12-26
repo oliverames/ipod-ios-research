@@ -10,6 +10,8 @@ final class Emulator {
     var onState: ((State) -> Void)?
     var onFrame: (([UInt16]) -> Void)?
     var onBacklight: ((Bool) -> Void)?
+    /// How the iPod is put together, asked for at each start.
+    struct Plan { let configuration: Machine.Configuration, firmware: FirmwareImage, disk: DiskImage, saved: URL? }
 
     private(set) var state = State.stopped { didSet { if state != oldValue { onState?(state) } } }
 
@@ -17,19 +19,22 @@ final class Emulator {
     private var commands: [(inout WheelInput, Machine, Double) -> Void] = []
     private var generation = 0
     private var paused = false
+    private var keepIn: URL?
+    private var kept: ((Bool) -> Void)?
     /// Held by a running machine, so a new one never shares the disk with it.
     private let busy = NSLock()
     private let sound = Sound()
     private var activity: NSObjectProtocol?
 
-    var muted: Bool { get { sound.muted } set { sound.muted = newValue } }
+    /// From 0 to 1.
+    var volume: Double { get { sound.volume } set { sound.volume = newValue } }
 
-    func start(firmware: FirmwareImage, disk: @escaping () throws -> DiskImage) {
+    func start(_ plan: @escaping () throws -> Plan) {
         stop()
         state = .starting
         activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep], reason: "Running the iPod")
         lock.lock(); let run = generation; paused = false; lock.unlock()
-        let thread = Thread { [weak self] in self?.loop(run, firmware, disk) }
+        let thread = Thread { [weak self] in self?.loop(run, plan) }
         thread.name = "iPod"
         thread.qualityOfService = .userInteractive
         thread.start()
@@ -40,6 +45,13 @@ final class Emulator {
         if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil }
         sound.stop()
         state = .stopped
+    }
+
+    /// Stops and writes the iPod's state to `file`, to continue from there next time.
+    func suspend(to file: URL, then done: @escaping (Bool) -> Void) {
+        guard state == .running || state == .starting else { stop(); done(false); return }
+        lock.lock(); keepIn = file; kept = done; lock.unlock()
+        stop()
     }
 
     func setPaused(_ p: Bool) {
@@ -63,24 +75,47 @@ final class Emulator {
         }
     }
 
-    private func power(_ firmware: FirmwareImage, _ storage: DiskImage) throws -> Machine {
-        var c = Machine.Configuration()
+    private static var clock: Int {
         let now = Date()
-        c.localTime = Int(now.timeIntervalSince1970) + TimeZone.current.secondsFromGMT(for: now)
-        let m = Machine(configuration: c, disk: storage)
+        return Int(now.timeIntervalSince1970) + TimeZone.current.secondsFromGMT(for: now)
+    }
+
+    private func assemble(_ p: Plan) -> Machine {
+        var c = p.configuration
+        c.localTime = Self.clock
+        let m = Machine(configuration: c, disk: p.disk)
         let sound = sound
         m.audio.onFrame = { sound.push($0) }
         m.audio.onClicker = { sound.click($0) }
-        try m.boot(firmware)
         return m
     }
 
-    private func loop(_ run: Int, _ firmware: FirmwareImage, _ disk: () throws -> DiskImage) {
+    /// Saved states are used once. A state that no longer fits its disk could damage it.
+    private func resume(_ p: Plan) -> Machine? {
+        guard let file = p.saved, let packed = try? Data(contentsOf: file) else { return nil }
+        try? FileManager.default.removeItem(at: file)
+        guard let data = try? (packed as NSData).decompressed(using: .lzfse) as Data else { return nil }
+        let m = assemble(p)
+        return (try? m.restore(data, clock: Self.clock)) == nil ? nil : m
+    }
+
+    private func finish(_ m: Machine) {
+        lock.lock(); let file = keepIn, done = kept; keepIn = nil; kept = nil; lock.unlock()
+        guard let file, let done else { return }
+        // Nothing stays pressed while the iPod is put away.
+        m.wheel.release([.select, .menu, .next, .previous, .play]); m.wheel.lift()
+        m.run(milliseconds: 60)
+        let ok = (try? (m.save(clock: Self.clock) as NSData).compressed(using: .lzfse).write(to: file, options: .atomic)) != nil
+        DispatchQueue.main.async { done(ok) }
+    }
+
+    private func loop(_ run: Int, _ make: () throws -> Plan) {
         busy.lock()
         defer { busy.unlock() }
         do {
-            let storage = try disk()
-            var machine = try power(firmware, storage)
+            let plan = try make()
+            var machine: Machine
+            if let m = resume(plan) { machine = m } else { machine = assemble(plan); try machine.boot(plan.firmware) }
             var wheel = WheelInput()
             var frame = 0, light = false, started = false
             var clock = DispatchTime.now().uptimeNanoseconds, target = machine.microseconds
@@ -89,7 +124,7 @@ final class Emulator {
                 let live = generation == run, hold = paused, pending = commands
                 commands = []
                 lock.unlock()
-                guard live else { return }
+                guard live else { finish(machine); return }
                 let host = Double(DispatchTime.now().uptimeNanoseconds) / 1e6
                 for c in pending { c(&wheel, machine, host) }
                 for a in wheel.advance(to: host) { machine.wheel.apply(a) }
@@ -104,7 +139,8 @@ final class Emulator {
                     // Menu and Select were held. Whatever is still down stays down.
                     let held = wheel.pressed
                     let hold = machine.gpio.holdSwitch
-                    machine = try power(firmware, storage)
+                    machine = assemble(plan)
+                    try machine.boot(plan.firmware)
                     machine.gpio.holdSwitch = hold
                     if !held.isEmpty { wheel.releaseAll(); _ = wheel.advance(to: host) }
                     frame = 0; started = false; light = false
@@ -138,6 +174,8 @@ final class Emulator {
                 }
             }
         } catch {
+            lock.lock(); let done = kept; keepIn = nil; kept = nil; lock.unlock()
+            if let done { DispatchQueue.main.async { done(false) } }
             let text = (error as? LocalizedError)?.errorDescription ?? "\(error)"
             publish(run) { $0.state = .failed(text) }
         }
@@ -152,11 +190,11 @@ final class Sound {
     private var head = 0, tail = 0, primed = false
     private var tone = 0.0, toneLeft = 0, phase = 0.0
     private var attached = false
-    var muted: Bool {
-        get { lock.lock(); defer { lock.unlock() }; return silent }
-        set { lock.lock(); silent = newValue; lock.unlock() }
+    var volume: Double {
+        get { lock.lock(); defer { lock.unlock() }; return Double(gain) }
+        set { lock.lock(); gain = Float(min(1, max(0, newValue))); lock.unlock() }
     }
-    private var silent = false
+    private var gain: Float = 1
 
     func push(_ frame: UInt32) {
         lock.lock()
@@ -210,8 +248,8 @@ final class Sound {
                 let s: Float = phase.truncatingRemainder(dividingBy: 1) < 0.5 ? 0.12 : -0.12
                 l += s; r += s
             }
-            left[i] = silent ? 0 : l
-            right[i] = silent ? 0 : r
+            left[i] = l * gain
+            right[i] = r * gain
         }
     }
 }
