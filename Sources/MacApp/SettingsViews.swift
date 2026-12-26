@@ -5,13 +5,13 @@ import SwiftUI
 
 /// The settings of one iPod.
 struct IPodSettings: View {
-    let id: UUID
+    let id: UUID, last: IPodRecord
     @Environment(Store.self) private var store
     @State private var tab = Tab.general
     enum Tab: Hashable { case general, music, games, controls }
 
     var body: some View {
-        let r = Binding<IPodRecord>(get: { store[id]! }, set: { new in store.edit(id) { $0 = new } })
+        let r = Binding<IPodRecord>(get: { store[id] ?? last }, set: { new in store.edit(id) { $0 = new } })
         TabView(selection: $tab) {
             SwiftUI.Tab("General", systemImage: "gearshape", value: Tab.general) { General(r: r).frame(height: 500) }
             SwiftUI.Tab("Music", systemImage: "music.note", value: Tab.music) { MusicTab(r: r).frame(height: 500) }

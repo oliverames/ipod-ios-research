@@ -65,7 +65,8 @@ final class Store {
     // MARK: Files
 
     private var shelfFolder: URL { home.appendingPathComponent("iPods") }
-    func folder(_ id: UUID) -> URL { folders[id]! }
+    /// A view can still ask about an iPod while it is being removed.
+    func folder(_ id: UUID) -> URL { folders[id] ?? shelfFolder.appendingPathComponent(id.uuidString) }
     func disk(_ id: UUID) -> URL { folder(id).appendingPathComponent("Disk.img") }
     func state(_ id: UUID) -> URL { folder(id).appendingPathComponent("Saved State") }
     func picture(_ id: UUID) -> URL { folder(id).appendingPathComponent("Screen.png") }

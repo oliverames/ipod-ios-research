@@ -10,6 +10,8 @@ final class Session {
     private(set) var paused = false
     private(set) var hold = false
     private(set) var resetting = false
+    /// Whether this start continued from where the iPod was put away.
+    private(set) var resumed = false
     /// What the grid shows, renewed now and then while the iPod runs.
     private(set) var picture: NSImage?
     @ObservationIgnored let emulator = Emulator()
@@ -45,6 +47,7 @@ final class Session {
         store.edit(id) { $0.lastUsed = Date() }
         do {
             let plan = try store.plan(id)
+            resumed = FileManager.default.fileExists(atPath: store.state(id).path)
             power = .starting
             emulator.start { plan }
         } catch { power = .failed(error.localizedDescription) }

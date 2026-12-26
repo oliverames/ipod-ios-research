@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct IPodWindow: View {
-    let id: UUID
+    let id: UUID, last: IPodRecord
     @Environment(Store.self) private var store
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var still
@@ -17,13 +17,13 @@ struct IPodWindow: View {
     }
 
     var body: some View {
-        let s = store.session(id), r = store[id]!
+        let s = store.session(id), r = store[id] ?? last
         VStack(spacing: 0) {
             ScreenHost(session: s)
                 .overlay { Notice(session: s, id: id) }
                 .shadow(color: .black.opacity(fullScreen ? 0 : 0.28), radius: 14, y: 6)
                 .padding([.top, .horizontal], fullScreen ? 0 : Self.margin)
-            if !fullScreen { Footer(id: id, session: s).frame(height: Self.footer) }
+            if !fullScreen { Footer(id: id, r: r).frame(height: Self.footer) }
         }
         .frame(minWidth: Self.content(1).width, minHeight: Self.content(1).height)
         .frame(idealWidth: Self.content(r.scale).width, idealHeight: Self.content(r.scale).height)
@@ -46,7 +46,8 @@ struct IPodWindow: View {
     private func firstTips(_ r: IPodRecord) {
         Task {
             try? await Task.sleep(for: .seconds(4))
-            if r.music.isEmpty && (r.sync?.songs ?? 0) == 0 { hints.offer(.music, id) } else { hints.offer(.scroll, id) }
+            if r.music.isEmpty && (r.sync?.songs ?? 0) == 0 { hints.offer(.music, id) }
+            else if store.session(id).resumed { hints.offer(.resume, id) } else { hints.offer(.scroll, id) }
         }
     }
 
@@ -69,13 +70,12 @@ struct IPodWindow: View {
 
 /// The line under the screen: what is on the iPod, or a tip.
 private struct Footer: View {
-    let id: UUID, session: Session
+    let id: UUID, r: IPodRecord
     @Environment(Store.self) private var store
     @Environment(\.openWindow) private var openWindow
     @State private var hints = Hints.shared
 
     var body: some View {
-        let r = store[id]!
         ZStack {
             if let t = hints.tip, hints.owner == id {
                 HStack(spacing: 8) {

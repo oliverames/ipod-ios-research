@@ -12,7 +12,7 @@ struct IPodSimulatorApp: App {
             .commands { MainCommands(store: store) }
 
         WindowGroup("iPod", id: "iPod", for: UUID.self) { $id in
-            if let id, store[id] != nil { IPodWindow(id: id).environment(store) } else { Gone() }
+            if let id, let r = store[id] { IPodWindow(id: id, last: r).environment(store) } else { Gone() }
         }
         .defaultSize(width: IPodWindow.content(2).width, height: IPodWindow.content(2).height)
         .windowResizability(.contentMinSize)
@@ -20,7 +20,7 @@ struct IPodSimulatorApp: App {
         .commandsRemoved()
 
         WindowGroup("iPod Settings", id: "iPodSettings", for: UUID.self) { $id in
-            if let id, store[id] != nil { IPodSettings(id: id).environment(store) } else { Gone() }
+            if let id, let r = store[id] { IPodSettings(id: id, last: r).environment(store) } else { Gone() }
         }
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
@@ -83,6 +83,12 @@ struct MainCommands: Commands {
                 .keyboardShortcut("s", modifiers: [.command, .shift]).disabled(!canSync)
             Button("iPod Settings\u{2026}", systemImage: "gearshape") { if let chosen { openWindow(id: "iPodSettings", value: chosen) } }
                 .keyboardShortcut("i").disabled(chosen == nil)
+            Divider()
+            Button("Rename\u{2026}", systemImage: "pencil") { Hub.shared.renaming = chosen; openWindow(id: "library") }.disabled(chosen == nil)
+            Button("Duplicate", systemImage: "plus.square.on.square") { if let chosen { store.duplicate(chosen) } }
+                .keyboardShortcut("d").disabled(chosen.map(store.isBusy) ?? true)
+            Button("Move to Trash\u{2026}", systemImage: "trash") { Hub.shared.deleting = chosen; openWindow(id: "library") }
+                .keyboardShortcut(.delete).disabled(chosen.map(store.isBusy) ?? true)
             Button("Show in Finder", systemImage: "folder") { if let chosen { NSWorkspace.shared.activateFileViewerSelecting([store.folder(chosen)]) } }
                 .keyboardShortcut("r", modifiers: [.command, .shift]).disabled(chosen == nil)
         }
@@ -129,8 +135,10 @@ private struct ControlItem: View {
     }
 }
 
-/// Lets a menu item reach the library window before it exists.
+/// Lets the menu bar reach the library window, even before it exists.
 @MainActor @Observable final class Hub {
     static let shared = Hub()
     var wantsNew = false
+    var renaming: UUID?
+    var deleting: UUID?
 }

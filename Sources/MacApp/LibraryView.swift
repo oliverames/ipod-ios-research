@@ -5,8 +5,7 @@ struct LibraryView: View {
     @Environment(\.openWindow) private var openWindow
     @State private var selection: UUID?
     @State private var adding = false
-    @State private var renaming: UUID?
-    @State private var deleting: UUID?
+    @State private var hub = Hub.shared
     @State private var columns = 1
     @FocusState private var focused: Bool
 
@@ -25,12 +24,12 @@ struct LibraryView: View {
         .focusedSceneValue(\.newIPod) { adding = true }
         .focusedSceneValue(\.chosen, selection)
         .sheet(isPresented: $adding) { Assistant { id in selection = id; if store[id]?.music.isEmpty == true && store[id]?.games.isEmpty == true { openWindow(id: "iPod", value: id) } } }
-        .sheet(item: Binding(get: { renaming.flatMap { store[$0] } }, set: { if $0 == nil { renaming = nil } })) { r in RenameSheet(name: r.name) { store.rename(r.id, $0) } }
-        .confirmationDialog("Move \u{201C}\(deleting.flatMap { store[$0]?.name } ?? "")\u{201D} to the Trash?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
-            Button("Move to Trash", role: .destructive) { if let d = deleting { store.delete(d); selection = nil } }
+        .sheet(item: Binding(get: { hub.renaming.flatMap { store[$0] } }, set: { if $0 == nil { hub.renaming = nil } })) { r in RenameSheet(name: r.name) { store.rename(r.id, $0) } }
+        .confirmationDialog("Move \u{201C}\(hub.deleting.flatMap { store[$0]?.name } ?? "")\u{201D} to the Trash?", isPresented: Binding(get: { hub.deleting != nil }, set: { if !$0 { hub.deleting = nil } })) {
+            Button("Move to Trash", role: .destructive) { if let d = hub.deleting { store.delete(d); selection = nil } }
         } message: { Text("Its storage, settings and saved state go with it. Your music and games folders are not touched.") }
         .alert("Something Went Wrong", isPresented: Binding(get: { store.problem != nil }, set: { if !$0 { store.problem = nil } })) { Button("OK") {} } message: { Text(store.problem ?? "") }
-        .onChange(of: Hub.shared.wantsNew, initial: true) { if Hub.shared.wantsNew { Hub.shared.wantsNew = false; adding = true } }
+        .onChange(of: hub.wantsNew, initial: true) { if hub.wantsNew { hub.wantsNew = false; adding = true } }
     }
 
     private var empty: some View {
@@ -64,7 +63,7 @@ struct LibraryView: View {
         .focusable().focused($focused).focusEffectDisabled()
         .onMoveCommand { move($0) }
         .onKeyPress(.return) { if let selection { open(selection); return .handled }; return .ignored }
-        .onDeleteCommand { if let selection, !store.isBusy(selection) { deleting = selection } }
+        .onDeleteCommand { if let selection, !store.isBusy(selection) { hub.deleting = selection } }
         .onAppear { focused = true; if selection == nil { selection = store.iPods.first?.id } }
     }
 
@@ -84,11 +83,11 @@ struct LibraryView: View {
         else { Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") { store.sync(r.id) }.disabled(r.music.isEmpty && r.games.isEmpty) }
         Divider()
         Button("Settings\u{2026}", systemImage: "slider.horizontal.3") { openWindow(id: "iPodSettings", value: r.id) }
-        Button("Rename\u{2026}", systemImage: "pencil") { renaming = r.id }
+        Button("Rename\u{2026}", systemImage: "pencil") { hub.renaming = r.id }
         Button("Duplicate", systemImage: "plus.square.on.square") { store.duplicate(r.id) }.disabled(busy)
         Button("Show in Finder", systemImage: "folder") { NSWorkspace.shared.activateFileViewerSelecting([store.folder(r.id)]) }
         Divider()
-        Button("Move to Trash\u{2026}", systemImage: "trash", role: .destructive) { deleting = r.id }.disabled(busy)
+        Button("Move to Trash\u{2026}", systemImage: "trash", role: .destructive) { hub.deleting = r.id }.disabled(busy)
     }
 }
 
@@ -124,8 +123,13 @@ private struct Card: View {
             .padding(.horizontal, 2)
         }
         .padding(10)
-        .background { if selected { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(active ? AnyShapeStyle(.tint.opacity(0.16)) : AnyShapeStyle(.quaternary.opacity(0.6))) } }
-        .overlay { if selected && active { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.tint.opacity(0.6), lineWidth: 1.5) } }
+        .background {
+            RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.background.secondary)
+                .overlay { if selected { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(active ? AnyShapeStyle(.tint.opacity(0.16)) : AnyShapeStyle(.quaternary.opacity(0.6))) } }
+                .shadow(color: .black.opacity(hovering ? 0.22 : 0.12), radius: hovering ? 9 : 5, y: 2)
+        }
+        .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(selected && active ? AnyShapeStyle(.tint.opacity(0.7)) : AnyShapeStyle(.separator), lineWidth: selected && active ? 1.5 : 1) }
+        .animation(.easeOut(duration: 0.15), value: hovering)
         .contentShape(.rect(cornerRadius: 18))
         .onHover { hovering = $0 }
     }
@@ -153,15 +157,14 @@ private struct RenameSheet: View {
     let done: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     var body: some View {
-        Form { TextField("Name", text: $name).onSubmit(save) }.formStyle(.grouped).scrollDisabled(true)
-            .frame(width: 340)
-            .safeAreaInset(edge: .bottom) {
-                HStack {
-                    Spacer()
-                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                    Button("Rename", action: save).keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-                }.padding([.horizontal, .bottom], 20)
+        VStack(alignment: .leading, spacing: 18) {
+            TextField("Name", text: $name, prompt: Text("Name")).textFieldStyle(.roundedBorder).labelsHidden().onSubmit(save)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Rename", action: save).keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
+        }.padding(20).frame(width: 340)
     }
     private func save() { done(name); dismiss() }
 }
