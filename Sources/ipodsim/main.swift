@@ -26,6 +26,8 @@ usage:
     --recent N           print the last N program counters of each core
     --dump A:N           print N words of memory at the end
     --log LIST           any of ata,video,dma,i2c,mmio
+    --save FILE          write the machine's state at the end
+    --load FILE          continue from a saved state instead of starting up
     --wav FILE           save the audio sent to the codec
 """
 
@@ -52,6 +54,7 @@ guard verb == "run" else { die(usage) }
 var seconds = 10.0, wall = 120.0, config = Machine.Configuration()
 var shots: [(Double, String)] = [], inputs: [(Double, String)] = []
 var watch: [ClosedRange<UInt32>] = [], breaks: Set<UInt32> = [], logs: Set<String> = [], wav: String?
+var save: String?, load: String?
 var recent = 0, dumps: [(UInt32, Int)] = [], limit = 2000
 var i = 3
 while i < args.count {
@@ -81,6 +84,8 @@ while i < args.count {
         let p = v.split(separator: ":")
         dumps.append((hex(p[0]), p.count > 1 ? Int(p[1]) ?? 16 : 16))
     case "--wav": wav = v
+    case "--save": save = v
+    case "--load": load = v
     default: die("unknown option \(args[i])\n" + usage)
     }
     i += 2
@@ -89,7 +94,7 @@ while i < args.count {
 let machine: Machine
 do {
     machine = Machine(configuration: config, disk: try DiskImage(path: args[2]))
-    try machine.boot(firmware)
+    if let load { try machine.restore(Data(contentsOf: URL(fileURLWithPath: load)), clock: Int(Date().timeIntervalSince1970)) } else { try machine.boot(firmware) }
 } catch { die("\(error)") }
 let trace = machine.trace
 if !logs.isEmpty || !watch.isEmpty || !breaks.isEmpty { trace.log = { print($0) } }
@@ -151,6 +156,7 @@ func advance(to t: Double) -> Bool {
 var running = true
 for (t, act) in actions where running { running = advance(to: t); if running { act() } }
 if running { _ = advance(to: seconds) }
+if let save { FileManager.default.createFile(atPath: save, contents: machine.save(clock: Int(Date().timeIntervalSince1970))) }
 
 let elapsed = Date().timeIntervalSince(begin), emulated = Double(machine.microseconds) / 1e6
 let total = Double(machine.instructions[0] + machine.instructions[1])

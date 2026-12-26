@@ -1,4 +1,4 @@
-public struct WheelButtons: OptionSet, Sendable {
+public struct WheelButtons: BitwiseCopyable, OptionSet, Sendable {
     public let rawValue: UInt32
     public init(rawValue: UInt32) { self.rawValue = rawValue }
     public static let select = WheelButtons(rawValue: 1)
@@ -31,6 +31,12 @@ public final class ClickWheel {
     private static let resetChord: WheelButtons = [.menu, .select]
     static let resetHold: UInt64 = 6_000_000 // microseconds
     private var resetDue: UInt64 = .max
+
+    func state(_ s: Snapshot) {
+        s.value(&control); s.value(&transmit); s.value(&received); s.value(&ready); s.value(&reporting)
+        s.array(&queue); s.value(&replyDue); s.value(&lastFrameTime)
+        s.value(&buttons); s.value(&position); s.value(&touched); s.value(&resetDue)
+    }
 
     // MARK: Host input
 

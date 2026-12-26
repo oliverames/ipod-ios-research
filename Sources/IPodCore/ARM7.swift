@@ -64,6 +64,11 @@ public final class ARM7 {
         cpsr = 0xD3; spsr = 0; self.pc = pc
     }
 
+    func state(_ s: Snapshot) {
+        s.bytes(r, 64); s.bytes(bank, 192); s.bytes(bankSPSR, 24)
+        s.value(&cpsr); s.value(&spsr); s.value(&pc); s.value(&irqLine); s.value(&fiqLine)
+    }
+
     // MARK: Modes and exceptions
 
     private static func row(_ mode: UInt32) -> Int {

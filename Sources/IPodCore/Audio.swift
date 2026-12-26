@@ -16,6 +16,8 @@ public final class AudioOutput {
         onClicker?(v & 0x8000_0000 != 0 ? 91225 / Double(max(1, v & 0xFF)) : 0)
     }
 
+    func state(_ s: Snapshot) { s.array(&regs); s.value(&half) }
+
     public var sampleRate: UInt64 { 44100 }
 
     func read(_ offset: UInt32) -> UInt32 {
@@ -49,6 +51,8 @@ final class DMAController {
     // 0-3 at 0x6000B000 (controller B), 4-7 at 0x60009000 (controller A).
     private var channels = [Channel](repeating: Channel(), count: 12)
     private var master: [UInt32] = [0, 0]
+
+    func state(_ s: Snapshot) { s.array(&channels); s.array(&master) }
 
     private func locate(_ a: UInt32) -> Int? {
         switch a {

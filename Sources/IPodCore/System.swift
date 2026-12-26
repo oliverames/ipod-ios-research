@@ -18,6 +18,8 @@ public final class InterruptController {
         if new != level { level = new; refresh() }
     }
 
+    func state(_ s: Snapshot) { s.value(&level); s.value(&forced); s.array(&enabled); s.value(&priority) }
+
     private func pending(_ core: Int) -> UInt64 {
         var p = level | forced
         if machine.mailboxes[core] & 0x2000_0000 != 0 { p |= 1 << 4 }
@@ -80,6 +82,8 @@ public final class Timers {
     private var config: [UInt32] = [0, 0]
     private var due: [UInt64] = [.max, .max]
 
+    func state(_ s: Snapshot) { s.array(&config); s.array(&due) }
+
     private func period(_ i: Int) -> UInt64 { machine.ticks(UInt64(config[i] & 0x1FFF_FFFF) + 1) }
 
     func read(_ offset: UInt32, _ now: UInt64) -> UInt32 {
@@ -122,6 +126,8 @@ public final class GPIO {
         input[1] = 0x01  // B0 high: not charging
         input[11] = 0x08 // L3 high: no main charger. L4 low: no USB charger.
     }
+
+    func state(_ s: Snapshot) { s.array(&regs); s.array(&input) }
 
     /// The LCD backlight, which the firmware switches with pin B3.
     public var backlight: Bool { regs[1 * 12 + 1] & regs[2 * 12 + 1] & 8 != 0 }

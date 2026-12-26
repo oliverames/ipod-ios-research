@@ -70,11 +70,6 @@ public struct FirmwareImage {
 }
 
 extension Machine {
-    /// Identity values the factory writes to flash. These are made up.
-    static let serial = "SIM0000PV9K"
-    static let modelNumber = "MA446"
-    static let hardwareVersion: UInt32 = 0x000B_0011 // retail 5.5G
-
     /// Does the boot ROM's job without a boot ROM: loads the operating system,
     /// leaves the device information where the ROM leaves it, and points both
     /// cores at the entry.
@@ -91,15 +86,16 @@ extension Machine {
     private static func tag(_ s: String) -> UInt32 { s.utf8.reduce(0) { $0 << 8 | UInt32($1) } }
 
     private func writeSystemInfo() {
+        let id = configuration.identity
         let block = 0x15898
         let info = iram + block
         func put(_ offset: Int, _ v: UInt32) { info.storeBytes(of: v, toByteOffset: offset, as: UInt32.self) }
         func put(_ offset: Int, _ s: String) { for (i, b) in s.utf8.enumerated() { info.storeBytes(of: b, toByteOffset: offset + i, as: UInt8.self) } }
         put(0x00, Self.tag("SysI")); put(0x04, 0xF8)
-        put(0x08, "iPod M25"); put(0x18, Self.serial)
-        put(0x38, "000A270000000001")
+        put(0x08, "iPod M25"); put(0x18, id.serial)
+        put(0x38, String(format: "%016llX", id.guid))
         put(0x5C, 0x4000_0000)
-        put(0x80, UInt32(ramSize)); put(0x84, Self.hardwareVersion)
+        put(0x80, UInt32(ramSize)); put(0x84, id.hardwareVersion)
         put(0x88, "1.00    ")
         put(0xE0, UInt32(ramSize))
         iram.storeBytes(of: Self.tag("SysI"), toByteOffset: 0x1FF18, as: UInt32.self)
@@ -107,16 +103,17 @@ extension Machine {
     }
 
     private func writeFlashIdentity() {
+        let id = configuration.identity
         let base = flash + 0x4000
         base.initializeMemory(as: UInt8.self, repeating: 0, count: 0x200)
         let records: [(String, [UInt8])] = [
-            ("SrNm", Array(Self.serial.utf8)),
-            ("FwId", [0, 0x0A, 0x27, 0, 0, 0, 0, 1]),
+            ("SrNm", Array(id.serial.utf8)),
+            ("FwId", (0..<8).map { UInt8(truncatingIfNeeded: id.guid >> (56 - $0 * 8)) }),
             ("HwId", [0, 0, 0, 0]),
-            ("HwVr", (0..<4).map { UInt8(truncatingIfNeeded: Self.hardwareVersion >> ($0 * 8)) }),
+            ("HwVr", (0..<4).map { UInt8(truncatingIfNeeded: id.hardwareVersion >> ($0 * 8)) }),
             ("Codc", []),
             ("Regn", [0, 0, 1, 0]),
-            ("Mod#", Array(Self.modelNumber.utf8)),
+            ("Mod#", Array(id.modelNumber.utf8)),
         ]
         base.storeBytes(of: Self.tag("SCfg"), as: UInt32.self)
         base.storeBytes(of: UInt32(0x18 + records.count * 0x14), toByteOffset: 4, as: UInt32.self)

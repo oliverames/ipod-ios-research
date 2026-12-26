@@ -47,6 +47,12 @@ public final class BCM2722 {
     }
     deinit { memory.deallocate() }
 
+    func state(_ s: Snapshot) {
+        s.array(&panel); s.bytes(memory, Self.memorySize); s.table(&registers); s.array(&ports); s.table(&resources)
+        s.value(&nextHandle); s.value(&nextSurface); s.table(&elements); s.value(&visible); s.value(&bootCount)
+        if s.loading { frameCount += 1 } // so that the host draws the panel again
+    }
+
     // MARK: Host bus
 
     func read(_ a: UInt32, size: Int) -> UInt32 {

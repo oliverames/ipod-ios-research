@@ -19,6 +19,12 @@ public final class I2C {
         pmu[0x01] = 0x02 // on-key released
     }
 
+    func state(_ s: Snapshot) {
+        s.value(&control); s.value(&address); s.array(&data); s.array(&pmu); s.value(&pointer)
+        s.value(&clockOffset); s.array(&codec); s.value(&batteryMillivolts)
+    }
+    func advanceClock(_ seconds: Int) { clockOffset += seconds }
+
     func read(_ offset: UInt32) -> UInt32 {
         switch offset {
         case 0x00: return control

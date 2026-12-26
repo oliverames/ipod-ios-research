@@ -12,7 +12,25 @@ public final class Machine: Bus {
         public var localTime = 1_158_062_400 // 12 September 2006
         /// Interrupt priority bits that reach the FIQ line.
         public var fiqMask: UInt32 = 0xFFFF_FFFF
+        public var identity = Identity()
         public init() {}
+    }
+
+    /// What the factory wrote to this iPod's flash. The values are made up, and
+    /// each saved iPod gets its own.
+    public struct Identity: Codable, Equatable, Sendable {
+        public var serial = "SIM0000PV9K"
+        public var modelNumber = "MA446"
+        public var hardwareVersion: UInt32 = 0x000B_0011 // retail 5.5G
+        /// The FireWire ID, which names one iPod to its host.
+        public var guid: UInt64 = 0x000A_2700_0000_0001
+        public init() {}
+        public static func random() -> Identity {
+            var i = Identity()
+            i.serial = "SIM" + String((0..<5).map { _ in "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ".randomElement()! }) + "V9K"
+            i.guid |= UInt64.random(in: 2...0xFF_FFFF_FFFF)
+            return i
+        }
     }
 
     static let ramBase: UInt32 = 0x1000_0000
@@ -41,6 +59,8 @@ public final class Machine: Bus {
     // Address remapping, one unit per core
     private var windows = [[UInt32]](repeating: [UInt32](repeating: 0, count: 16), count: 2)
 
+    private var startTime: Int
+
     // Devices
     public let interrupts = InterruptController()
     public let timers = Timers()
@@ -60,6 +80,7 @@ public final class Machine: Bus {
 
     public init(configuration: Configuration = Configuration(), disk storage: BlockStorage) {
         self.configuration = configuration
+        startTime = configuration.localTime
         ramSize = configuration.memoryMegabytes << 20
         ram = .allocate(byteCount: ramSize, alignment: 16384)
         ram.initializeMemory(as: UInt8.self, repeating: 0, count: ramSize)
@@ -80,6 +101,21 @@ public final class Machine: Bus {
         ram.deallocate(); iram.deallocate(); flash.deallocate()
         for p in registers.values { p.deallocate() }
     }
+
+    func state(_ s: Snapshot) {
+        s.bytes(ram, ramSize); s.bytes(iram, Self.iramSize); s.bytes(flash, Self.flashSize)
+        s.value(&now); s.value(&nextEvent); s.array(&asleep); s.array(&wakeAt)
+        for i in 0..<2 { s.array(&windows[i]) }
+        s.array(&mailboxes); s.value(&mailboxStatus); s.array(&coreControl); s.value(&startTime)
+        var pages = Array(registers.keys)
+        s.array(&pages)
+        for p in pages where !s.short { s.bytes(slot(p << 16), 65536) }
+        cores.forEach { $0.state(s) }
+        interrupts.state(s); timers.state(s); gpio.state(s); i2c.state(s); wheel.state(s)
+        video.state(s); audio.state(s); disk.state(s); dma.state(s)
+        if s.loading { for c in 0..<2 { rebuildTables(core: c) } }
+    }
+    func advanceClock(_ seconds: Int) { startTime += seconds; i2c.advanceClock(seconds) }
 
     public var microseconds: UInt64 { now / configuration.ticksPerMicrosecond }
     func ticks(_ us: UInt64) -> UInt64 { us * configuration.ticksPerMicrosecond }
@@ -305,7 +341,7 @@ public final class Machine: Bus {
         case 0x6000_4000..<0x6000_4200: return interrupts.read(a & 0x1FF)
         case 0x6000_5000..<0x6000_5010: return timers.read(a & 0xF, now)
         case 0x6000_5010: return UInt32(truncatingIfNeeded: microseconds)
-        case 0x6000_5014: return UInt32(truncatingIfNeeded: microseconds / 1_000_000) &+ UInt32(truncatingIfNeeded: configuration.localTime)
+        case 0x6000_5014: return UInt32(truncatingIfNeeded: microseconds / 1_000_000) &+ UInt32(truncatingIfNeeded: startTime)
         case 0x6000_6038: return UInt32(truncatingIfNeeded: now &* 0x9E37_79B9) // free-running counter
         case 0x6000_603C: return slot(a).pointee | 0x8000_0000 // PLL locked
         case 0x6000_7000: return coreControl[0] | (asleep[0] ? 0x8000_0000 : 0)

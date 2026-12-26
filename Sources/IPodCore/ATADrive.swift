@@ -45,6 +45,14 @@ public final class ATADrive {
     }
     deinit { buffer.deallocate() }
 
+    func state(_ s: Snapshot) {
+        s.value(&feature); s.value(&count); s.value(&low); s.value(&mid); s.value(&high); s.value(&select)
+        s.value(&status); s.value(&error); s.value(&control); s.value(&multiple); s.value(&phase); s.value(&due)
+        s.value(&position); s.value(&limit); s.value(&sector); s.value(&writing); s.value(&blockBytes)
+        s.array(&config); s.value(&latch)
+        if phase != .idle { s.bytes(buffer, Self.bufferSize) }
+    }
+
     // MARK: Controller block
 
     private static let ide0Config: UInt32 = 0x28, dmaControl: UInt32 = 0x400
