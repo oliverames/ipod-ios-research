@@ -283,7 +283,7 @@ final class SyncJob {
     var title: String {
         if stop.isSet { return "Stopping" }
         switch progress.phase {
-        case .looking: return isSlow ? "Waiting for the Mac. If it asks to open your folder, click Allow." : "Looking through the folders"
+        case .looking: return isSlow ? "Click Allow in the Mac\u{2019}s message" : "Looking through the folders"
         case .music: return progress.total == 0 ? "Checking music" : "Copying music, \(progress.done) of \(progress.total)"
         case .games: return "Copying games, \(progress.done) of \(progress.total)"
         case .finishing: return "Updating the library"
