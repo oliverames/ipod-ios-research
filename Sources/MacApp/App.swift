@@ -14,7 +14,8 @@ struct IPodSimulatorApp: App {
         WindowGroup("iPod", id: "iPod", for: UUID.self) { $id in
             if let id, let r = store[id] { IPodWindow(id: id, last: r).environment(store) } else { Gone() }
         }
-        .defaultSize(width: IPodWindow.content(2).width, height: IPodWindow.content(2).height)
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(IPodWindow.content(2))
         .windowResizability(.contentMinSize)
         .restorationBehavior(.disabled)
         .commandsRemoved()
@@ -93,12 +94,12 @@ struct MainCommands: Commands {
                 .keyboardShortcut("r", modifiers: [.command, .shift]).disabled(chosen == nil)
         }
         CommandGroup(replacing: .saveItem) {
-            Button("Save Screen Image\u{2026}", systemImage: "square.and.arrow.down") { session?.saveScreen() }
-                .keyboardShortcut("s").disabled(session?.screen.image == nil)
+            Button("Take Screenshot", systemImage: "camera") { session?.takeScreenshot() }
+                .keyboardShortcut("s").disabled(session?.isOn != true)
         }
         CommandGroup(after: .pasteboard) {
             Button("Copy Screen", systemImage: "photo.on.rectangle") { session?.copyScreen() }
-                .keyboardShortcut("c", modifiers: [.command, .shift]).disabled(session?.screen.image == nil)
+                .keyboardShortcut("c", modifiers: [.command, .shift]).disabled(session?.isOn != true)
         }
         CommandMenu("Controls") {
             ForEach(Control.Group.allCases, id: \.self) { g in

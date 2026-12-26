@@ -32,6 +32,7 @@ struct IPodRecord: Codable, Identifiable, Equatable {
     var syncsByItself = false, sync: Sync?
     var usedBytes = 0, totalBytes = 0
     var scale = 2, volume = 1.0, sound = true
+    var finish: Finish?
     var swipes = true, scrollSpeed = 1.0, reversed = false
 }
 

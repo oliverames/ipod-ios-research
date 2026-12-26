@@ -1,46 +1,88 @@
 import IPodCore
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct IPodWindow: View {
     let id: UUID, last: IPodRecord
     @Environment(Store.self) private var store
-    @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var hints = Hints.shared
     @State private var fullScreen = false
+    @State private var pointer = Pointer()
 
-    static let margin: CGFloat = 22, footer: CGFloat = 46
-    static func content(_ scale: Int) -> CGSize {
-        CGSize(width: ScreenView.native.width * CGFloat(scale) + 2 * ScreenView.bezelWidth + 2 * margin,
-               height: ScreenView.native.height * CGFloat(scale) + 2 * ScreenView.bezelWidth + margin + footer)
+    /// The clear space around the iPod, where the controls float.
+    static let sides: CGFloat = 28, above: CGFloat = 46, below: CGFloat = 112
+    /// The front of the iPod for a screen drawn at `k` times its size.
+    static func front(_ k: CGFloat) -> CGSize {
+        let edge = 2 * (14 + 4 * k + ScreenView.bezelWidth)
+        return CGSize(width: ScreenView.native.width * k + edge, height: ScreenView.native.height * k + edge)
+    }
+    static func content(_ scale: CGFloat) -> CGSize {
+        let f = front(scale)
+        return CGSize(width: f.width + 2 * sides, height: f.height + above + below)
+    }
+    /// The largest screen that fits a window of this size.
+    static func scale(for size: CGSize) -> CGFloat {
+        let fixed = 2 * (14 + ScreenView.bezelWidth)
+        return max(0.5, min((size.width - 2 * sides - fixed) / (ScreenView.native.width + 8), (size.height - above - below - fixed) / (ScreenView.native.height + 8)))
     }
 
     var body: some View {
         let s = store.session(id), r = store[id] ?? last
-        VStack(spacing: 0) {
-            ScreenHost(session: s)
-                .overlay { Notice(session: s, id: id) }
-                .shadow(color: .black.opacity(fullScreen ? 0 : 0.28), radius: 14, y: 6)
-                .padding([.top, .horizontal], fullScreen ? 0 : Self.margin)
-            if !fullScreen { Footer(id: id, r: r).frame(height: Self.footer) }
+        // They stay for as long as there is something to do with them.
+        let shown = pointer.awake || s.power != .on || s.paused || NSWorkspace.shared.isVoiceOverEnabled
+        GeometryReader { g in
+            if fullScreen { wide(s, r, shown) } else { floating(s, r, shown, Self.scale(for: g.size)) }
         }
+        .ignoresSafeArea()
         .frame(minWidth: Self.content(1).width, minHeight: Self.content(1).height)
-        .frame(idealWidth: Self.content(r.scale).width, idealHeight: Self.content(r.scale).height)
-        .background { if fullScreen { Color.black.ignoresSafeArea() } }
+        .background { PointerWatch(pointer: pointer) }
+        .animation(still ? .easeOut(duration: 0.2) : .smooth(duration: 0.35), value: shown)
         .navigationTitle(r.name)
-        .navigationSubtitle(s.statusText)
-        .toolbar { tools(s, r) }
-        .toolbarTitleDisplayMode(.inline)
+        .containerBackground(.clear, for: .window)
         .windowFullScreenBehavior(.enabled)
         .focusedSceneValue(\.session, s)
         .focusedSceneValue(\.chosen, id)
         .sheet(isPresented: Binding(get: { hints.introducing == id }, set: { if !$0 { hints.finishIntroduction() } })) { Introduction() }
-        .onAppear { s.start(); DispatchQueue.main.async { s.resize(r.scale, animate: false) } }
+        .onAppear { s.pointer = pointer; s.start(); DispatchQueue.main.async { s.resize(r.scale, animate: false); s.showFrame(shown) } }
         .onDisappear { s.suspend() }
-        .onChange(of: s.power) { if s.power == .on { firstTips(r) } }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { if $0.object as? NSWindow === s.screen.window { fullScreen = true } }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) { if $0.object as? NSWindow === s.screen.window { fullScreen = false } }
+        .onChange(of: shown) { s.showFrame(shown) }
+        .onChange(of: s.power) { if s.power == .on { pointer.stir(for: 4); firstTips(r) } }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { if $0.object as? NSWindow === s.screen.window { fullScreen = true } }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { if $0.object as? NSWindow === s.screen.window { fullScreen = false; s.resize(r.scale, animate: false) } }
+    }
+
+    private func floating(_ s: Session, _ r: IPodRecord, _ shown: Bool, _ k: CGFloat) -> some View {
+        let front = Self.front(k)
+        return VStack(spacing: 0) {
+            HStack {
+                if shown { NamePlate(name: r.name, status: s.statusText).transition(.opacity) }
+                Spacer(minLength: 0)
+            }.frame(height: Self.above, alignment: .top)
+            IPodFront(finish: r.finish ?? .glass, scale: k) {
+                ScreenHost(session: s).overlay { Notice(session: s, id: id) }
+                    .frame(width: ScreenView.native.width * k + 2 * ScreenView.bezelWidth, height: ScreenView.native.height * k + 2 * ScreenView.bezelWidth)
+            }
+            .frame(width: front.width, height: front.height)
+            .overlay { Corners(session: s) }
+            VStack(spacing: 10) {
+                if shown { ControlBar(session: s, id: id, r: r, axis: .horizontal) }
+                Message(session: s, id: id)
+            }
+            .padding(.top, 14)
+            .frame(maxHeight: .infinity, alignment: .top)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Full screen: the picture as large as it goes, with the controls beside it.
+    private func wide(_ s: Session, _ r: IPodRecord, _ shown: Bool) -> some View {
+        ZStack {
+            Color.black
+            ScreenHost(session: s).overlay { Notice(session: s, id: id) }
+            HStack { Spacer(); if shown { ControlBar(session: s, id: id, r: r, axis: .vertical) } }.padding(16)
+            VStack { Spacer(); Message(session: s, id: id) }.padding(24)
+        }
+        .environment(\.colorScheme, .dark)
     }
 
     private func firstTips(_ r: IPodRecord) {
@@ -49,58 +91,6 @@ struct IPodWindow: View {
             if r.music.isEmpty && (r.sync?.songs ?? 0) == 0 { hints.offer(.music, id) }
             else if store.session(id).resumed { hints.offer(.resume, id) } else { hints.offer(.scroll, id) }
         }
-    }
-
-    @ToolbarContentBuilder private func tools(_ s: Session, _ r: IPodRecord) -> some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
-            Toggle(isOn: Binding(get: { s.hold }, set: { _ in s.perform(.hold) })) { Label("Hold", systemImage: s.hold ? "lock.fill" : "lock.open") }
-                .help(Control.of(.hold).tooltip).disabled(!s.controllable)
-            Button { s.perform(.pause) } label: { Label(s.paused ? "Resume" : "Pause", systemImage: s.paused ? "play.fill" : "pause.fill") }
-                .help(s.paused ? "Resume the iPod" : Control.of(.pause).tooltip).disabled(s.power != .on)
-            Button { store.edit(id) { $0.sound.toggle() } } label: { Label(r.sound ? "Mute" : "Unmute", systemImage: r.sound ? "speaker.wave.2.fill" : "speaker.slash.fill") }
-                .help(r.sound ? "Mute (\u{21E7}\u{2318}M)" : "Unmute (\u{21E7}\u{2318}M)")
-        }
-        ToolbarSpacer(.fixed, placement: .primaryAction)
-        ToolbarItemGroup(placement: .primaryAction) {
-            Button { openWindow(id: "controls") } label: { Label("Controls", systemImage: Control.of(.controls).symbol) }.help(Control.of(.controls).tooltip)
-            Button { openWindow(id: "iPodSettings", value: id) } label: { Label("Settings", systemImage: "slider.horizontal.3") }.help("Settings for this iPod (\u{2318}I)")
-        }
-    }
-}
-
-/// The line under the screen: what is on the iPod, or a tip.
-private struct Footer: View {
-    let id: UUID, r: IPodRecord
-    @Environment(Store.self) private var store
-    @Environment(\.openWindow) private var openWindow
-    @State private var hints = Hints.shared
-
-    var body: some View {
-        ZStack {
-            if let t = hints.tip, hints.owner == id {
-                HStack(spacing: 8) {
-                    Image(systemName: t.symbol).foregroundStyle(.tint).accessibilityHidden(true)
-                    Text(t.text).lineLimit(2).minimumScaleFactor(0.85)
-                    if t == .music { Button("Open Settings") { openWindow(id: "iPodSettings", value: id); hints.close() }.controlSize(.small) }
-                    Button("Close Tip", systemImage: "xmark") { hints.close() }.labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary).help("Close this tip")
-                }
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(.tint.opacity(0.10), in: .capsule)
-                .transition(.opacity)
-            } else if store.waiting.contains(id) {
-                HStack(spacing: 8) {
-                    Text("Your folders have changed.").foregroundStyle(.secondary)
-                    Button("Sync and Restart") { store.sync(id) }.controlSize(.small).help("The iPod restarts to read its new library")
-                }
-            } else { Text(summary(r)).foregroundStyle(.secondary).lineLimit(1) }
-        }
-        .font(.callout)
-        .padding(.horizontal, IPodWindow.margin)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(.easeOut(duration: 0.2), value: hints.tip)
-    }
-    private func summary(_ r: IPodRecord) -> String {
-        [r.contentText, r.freeText].compactMap { $0 }.joined(separator: "  \u{00B7}  ")
     }
 }
 
@@ -130,8 +120,8 @@ private struct Notice: View {
                 switch session.power {
                 case .on:
                     if session.paused {
-                        Button { session.perform(.pause) } label: { Label("Resume", systemImage: "play.fill").font(.title3).padding(6) }
-                            .buttonStyle(.glass).help(Control.of(.pause).tooltip)
+                        Button { session.perform(.pause) } label: { Label("Resume", systemImage: "play.fill").font(.title3).padding(.horizontal, 16).padding(.vertical, 9).background(.black.opacity(0.7), in: .capsule) }
+                            .buttonStyle(.plain).foregroundStyle(.white).help(Control.of(.pause).tooltip)
                     }
                 case .starting: wait(session.resetting ? "Restarting" : "Starting")
                 case .saving: wait("Saving")
@@ -162,27 +152,65 @@ extension Session {
     func resize(_ k: Int, animate: Bool = true) {
         Store.shared.edit(id) { $0.scale = k }
         guard let w = screen.window, !w.styleMask.contains(.fullScreen) else { return }
-        let size = IPodWindow.content(k), bar = w.frame.height - w.contentLayoutRect.height
-        var f = NSRect(x: 0, y: 0, width: size.width, height: size.height + bar)
-        f.origin = NSPoint(x: w.frame.midX - f.width / 2, y: w.frame.maxY - f.height)
+        let size = IPodWindow.content(CGFloat(k))
+        var f = NSRect(origin: NSPoint(x: w.frame.midX - size.width / 2, y: w.frame.maxY - size.height), size: size)
         if let room = w.screen?.visibleFrame {
             f.origin.x = max(room.minX, min(f.origin.x, room.maxX - f.width)); f.origin.y = max(room.minY, min(f.origin.y, room.maxY - f.height))
         }
         w.setFrame(f, display: true, animate: animate && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
+
+    /// The window itself is clear, so that only the iPod and its controls are seen.
+    func dress(_ w: NSWindow) {
+        w.isOpaque = false; w.backgroundColor = .clear; w.hasShadow = false
+        w.titlebarAppearsTransparent = true; w.titleVisibility = .hidden
+        w.isMovableByWindowBackground = false
+    }
+    /// The close, minimize and full screen buttons come and go with the controls.
+    func showFrame(_ on: Bool) {
+        guard let w = screen.window, let bar = w.standardWindowButton(.closeButton)?.superview else { return }
+        let fade = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        NSAnimationContext.runAnimationGroup { $0.duration = fade ? 0.3 : 0; bar.animator().alphaValue = on || w.styleMask.contains(.fullScreen) ? 1 : 0 }
+    }
+
     func copyScreen() {
-        guard let image = screen.image else { return }
+        guard let image = screen.picture(Screenshots.scale) else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects([NSImage(cgImage: image, size: ScreenView.native)])
     }
-    func saveScreen() {
-        guard let image = screen.image, let window = screen.window, let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = "iPod Screen"
-        panel.beginSheetModal(for: window) { answer in
-            guard answer == .OK, let url = panel.url else { return }
-            do { try png.write(to: url) } catch { NSAlert(error: error).beginSheetModal(for: window) }
-        }
+    /// Saves exactly what the iPod shows: its own pixels, without the light, the pause or the window.
+    func takeScreenshot() {
+        guard let image = screen.picture(Screenshots.scale) else { return }
+        do {
+            let url = try Screenshots.save(image)
+            screen.flash()
+            let shot = Shot(url: url, picture: NSImage(cgImage: image, size: ScreenView.native))
+            self.shot = shot
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { if self.shot == shot { self.shot = nil } }
+        } catch { if let w = screen.window { NSAlert(error: error).beginSheetModal(for: w) } }
+    }
+}
+
+struct Shot: Equatable { let url: URL, picture: NSImage }
+
+/// Where screenshots go, and how large they are.
+enum Screenshots {
+    static let sizeKey = "screenshotScale", folderKey = "screenshotFolder"
+    static var scale: Int { let k = UserDefaults.standard.integer(forKey: sizeKey); return k == 0 ? 4 : k }
+    @MainActor static var folder: URL {
+        if let p = UserDefaults.standard.string(forKey: folderKey), !p.isEmpty { return URL(fileURLWithPath: p) }
+        if ProcessInfo.processInfo.environment["IPODSIM_HOME"] != nil { return Store.shared.home.appendingPathComponent("Screenshots") }
+        return FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
+    }
+    @MainActor static func save(_ image: CGImage) throws -> URL {
+        guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        let base = "iPod Screenshot " + f.string(from: Date())
+        var url = folder.appendingPathComponent(base + ".png"), n = 2
+        while FileManager.default.fileExists(atPath: url.path) { url = folder.appendingPathComponent("\(base) \(n).png"); n += 1 }
+        try png.write(to: url, options: .withoutOverwriting)
+        return url
     }
 }

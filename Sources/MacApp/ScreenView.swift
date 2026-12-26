@@ -6,7 +6,7 @@ import SwiftUI
 /// and turns keys, trackpad and mouse into the iPod's controls.
 final class ScreenView: NSView {
     static let native = NSSize(width: BCM2722.width, height: BCM2722.height)
-    static let bezelWidth: CGFloat = 10
+    static let bezelWidth: CGFloat = 5
 
     weak var session: Session?
     var swipes = true, speed = 1.0, reversed = false
@@ -62,7 +62,7 @@ final class ScreenView: NSView {
 
     override func updateLayer() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            bezel.borderColor = NSColor.separatorColor.cgColor
+            bezel.borderColor = NSColor(white: 1, alpha: 0.10).cgColor
             bezel.borderWidth = fullScreen ? 0 : 1
         }
     }
@@ -72,7 +72,7 @@ final class ScreenView: NSView {
         CATransaction.setDisableActions(true)
         let edge = fullScreen ? 0 : Self.bezelWidth
         bezel.frame = screenFrame.insetBy(dx: -edge, dy: -edge)
-        bezel.cornerRadius = fullScreen ? 0 : 14
+        bezel.cornerRadius = fullScreen ? 0 : 8
         picture.frame = bezel.bounds.insetBy(dx: edge, dy: edge)
         CATransaction.commit()
         needsDisplay = true
@@ -82,6 +82,21 @@ final class ScreenView: NSView {
 
     /// The panel at its own size.
     var small: CGImage? { pixels.flatMap { Self.image($0, 1) } }
+
+    /// The panel with each pixel repeated `k` times.
+    func picture(_ k: Int) -> CGImage? { pixels.flatMap { Self.image($0, k) } }
+
+    func flash() {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let white = CALayer(), fade = CABasicAnimation(keyPath: "opacity")
+        white.frame = picture.bounds; white.backgroundColor = NSColor.white.cgColor; white.opacity = 0
+        picture.addSublayer(white)
+        fade.fromValue = 0.8; fade.toValue = 0; fade.duration = 0.35
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { white.removeFromSuperlayer() }
+        white.add(fade, forKey: "flash")
+        CATransaction.commit()
+    }
 
     /// Repeats each pixel a whole number of times, then lets the layer shrink
     /// the result slightly. Uneven window sizes stay sharp and even that way.
@@ -139,6 +154,7 @@ final class ScreenView: NSView {
         NotificationCenter.default.removeObserver(self)
         guard let window else { return }
         window.makeFirstResponder(self)
+        session?.dress(window)
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .scrollWheel, .flagsChanged]) { [weak self] e in
             guard let self, e.window === self.window else { return e }
             switch e.type {
@@ -165,6 +181,7 @@ final class ScreenView: NSView {
         }
         guard accepting, e.modifierFlags.isDisjoint(with: [.command, .control, .option]) else { return false }
         NSCursor.setHiddenUntilMouseMoves(true)
+        session?.pointer?.rest()
         if e.isARepeat { return true }
         if action == .menu, e.modifierFlags.contains(.shift) { action = .mainMenu; session?.perform(action); return true }
         keysDown.insert(e.keyCode)

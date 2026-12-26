@@ -14,6 +14,9 @@ final class Session {
     private(set) var resumed = false
     /// What the grid shows, renewed now and then while the iPod runs.
     private(set) var picture: NSImage?
+    /// The screenshot just taken, while its note is up.
+    var shot: Shot?
+    @ObservationIgnored weak var pointer: Pointer?
     @ObservationIgnored let emulator = Emulator()
     @ObservationIgnored let screen = ScreenView(frame: .zero)
     @ObservationIgnored private unowned let store: Store

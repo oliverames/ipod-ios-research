@@ -41,6 +41,7 @@ private struct General: View {
             }
             Section("Storage") { StorageBar(r: r) }
             Section("Display and sound") {
+                Picker("Finish", selection: Binding(get: { r.finish ?? .glass }, set: { r.finish = $0 })) { ForEach(Finish.allCases, id: \.self) { Text($0.title).tag($0) } }
                 Picker("Screen size", selection: Binding(get: { r.scale }, set: { k in r.scale = k; store.sessions[r.id]?.resize(k) })) {
                     Text("Actual").tag(1); Text("Double").tag(2); Text("Triple").tag(3)
                 }
@@ -204,6 +205,14 @@ struct AppSettings: View {
     @State private var hints = Hints.shared
     @State private var getting: Model?
     @State private var refresh = 0
+    @AppStorage(Screenshots.sizeKey) private var shotScale = 4
+    @AppStorage(Screenshots.folderKey) private var shotFolder = ""
+
+    private func chooseShotFolder() {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true; p.directoryURL = Screenshots.folder; p.prompt = "Choose"
+        if p.runModal() == .OK, let u = p.url { shotFolder = u.path }
+    }
 
     var body: some View {
         Form {
@@ -219,6 +228,12 @@ struct AppSettings: View {
                     }
                 }
             } header: { Text("iPod software") }.id(refresh)
+            Section("Screenshots") {
+                Picker("Size", selection: $shotScale) {
+                    Text("320 \u{00D7} 240, as on the iPod").tag(1); Text("1280 \u{00D7} 960, each pixel four times as large").tag(4)
+                }
+                LabeledContent("Save to \u{201C}\(FileManager.default.displayName(atPath: shotFolder.isEmpty ? Screenshots.folder.path : shotFolder))\u{201D}") { Button("Choose\u{2026}", action: chooseShotFolder) }
+            }
             Section("Tips") {
                 Toggle("Show tips", isOn: Binding(get: { hints.enabled }, set: { hints.enabled = $0 }))
                 LabeledContent("Introduction and tips you have seen") { Button("Show Again") { hints.reset() }.disabled(!hints.anySeen) }
