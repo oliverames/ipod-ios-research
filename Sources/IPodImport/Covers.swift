@@ -106,8 +106,23 @@ final class Covers {
                 return .failed
             }
         }
-        // Someone who starts using Music meanwhile brings it out of hiding, and keeps it.
-        defer { if let opened, opened.isHidden, !opened.isActive { opened.terminate() } }
+        let answer = await ask(ids, cancelled, found, done)
+        if let opened { await close(opened) }
+        return answer
+    }
+
+    /// Someone who starts using Music meanwhile brings it out of hiding, and keeps it.
+    /// Music takes a few seconds to open, hide and then act on a request to close.
+    private static func close(_ music: NSRunningApplication) async {
+        for i in 0..<150 where !music.isTerminated {
+            let isNew = music.launchDate.map { Date().timeIntervalSince($0) < 15 } ?? false
+            if music.isActive || (!music.isHidden && !isNew) { return }
+            if music.isHidden, music.isFinishedLaunching, i % 10 == 0 { music.terminate() }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    private static func ask(_ ids: [String], _ cancelled: () -> Bool, _ found: (String, Data) -> Void, _ done: ([String]) -> Void) async -> Answer {
         let place = FileManager.default.temporaryDirectory.appendingPathComponent("iPodSim-covers-" + UUID().uuidString)
         guard (try? FileManager.default.createDirectory(at: place, withIntermediateDirectories: false)) != nil else { return .failed }
         defer { try? FileManager.default.removeItem(at: place) }
