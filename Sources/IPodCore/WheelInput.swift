@@ -81,6 +81,34 @@ public struct WheelInput {
         turn(-points / Self.pointsPerPosition)
     }
 
+    public enum ScrollPhase: Sendable { case began, moved, ended, coasting }
+    public enum Swipe: Equatable, Sendable { case back, forward }
+
+    /// Two fingers on a trackpad. The first few points decide whether the
+    /// gesture turns the wheel or is a sideways swipe, and it stays that way.
+    public mutating func trackpad(dx: Double, dy: Double, phase: ScrollPhase) -> Swipe? {
+        if phase == .began { catchWheel(); gesture = .undecided(0, 0) }
+        if phase == .coasting {
+            if case .turning = gesture { scroll(points: dy, momentum: true) }
+            return nil
+        }
+        switch gesture {
+        case .undecided(let x, let y):
+            let x = x + dx, y = y + dy
+            gesture = .undecided(x, y)
+            if abs(x) >= 12 && abs(x) > 2 * abs(y) { gesture = .sideways(x) }
+            else if abs(y) >= 4 { gesture = .turning; scroll(points: y, momentum: false) }
+        case .turning: scroll(points: dy, momentum: false)
+        case .sideways(let x):
+            gesture = .sideways(x + dx)
+            if abs(x + dx) >= 60 { gesture = .done; return x + dx > 0 ? .back : .forward }
+        case .done: break
+        }
+        return nil
+    }
+    private enum Gesture { case undecided(Double, Double), turning, sideways(Double), done }
+    private var gesture = Gesture.undecided(0, 0)
+
     /// Notches of a mouse wheel. Positive moves up.
     public mutating func scroll(notches: Double) {
         guard notches != 0 else { return }

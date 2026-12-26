@@ -67,6 +67,19 @@ final class WheelInputTests: XCTestCase {
         XCTAssertEqual(distance(play(&input, from: 1300, for: 200)), 0)
     }
 
+    func testSidewaysSwipeNeverTurnsTheWheel() {
+        var input = WheelInput()
+        var swipes = [input.trackpad(dx: 1, dy: 0, phase: .began)]
+        for _ in 0..<30 { swipes.append(input.trackpad(dx: 10, dy: 1, phase: .moved)) }
+        XCTAssertEqual(swipes.compactMap { $0 }, [.back], "one swipe acts once")
+        XCTAssertNil(input.trackpad(dx: 5, dy: 40, phase: .coasting))
+        XCTAssertTrue(play(&input, from: 0, for: 300).isEmpty)
+
+        _ = input.trackpad(dx: 0, dy: -1, phase: .began)
+        for _ in 0..<8 { XCTAssertNil(input.trackpad(dx: 12, dy: -6, phase: .moved)) }
+        XCTAssertGreaterThan(distance(play(&input, from: 400, for: 600)), 0, "a gesture that starts vertical keeps turning")
+    }
+
     func testMouseNotchMovesOneRow() {
         var input = WheelInput()
         input.scroll(notches: 0.1) // slow notches arrive as fractions

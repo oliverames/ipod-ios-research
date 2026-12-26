@@ -1,7 +1,8 @@
 import Foundation
 
-public enum FirmwareError: Error, CustomStringConvertible {
+public enum FirmwareError: LocalizedError, CustomStringConvertible {
     case notAnImage, missingImage(String), badChecksum(String), unreadable(String)
+    public var errorDescription: String? { description }
     public var description: String {
         switch self {
         case .notAnImage: return "The file is not an iPod firmware image."

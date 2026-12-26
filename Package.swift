@@ -18,6 +18,11 @@ var targets: [Target] = [
     .testTarget(name: "IPodCoreTests", dependencies: ["IPodCore"], swiftSettings: [.swiftLanguageMode(.v5)]),
 ]
 
+#if os(macOS)
+products.append(.executable(name: "iPodSimulator", targets: ["iPodSimulator"]))
+targets.append(.executableTarget(name: "iPodSimulator", dependencies: ["IPodCore"], path: "Sources/MacApp", swiftSettings: [.swiftLanguageMode(.v5)]))
+#endif
+
 let package = Package(
     name: "iPodSim",
     platforms: [.macOS(.v14)],
