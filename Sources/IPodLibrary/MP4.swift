@@ -47,7 +47,11 @@ public enum MP4 {
         }
         walk(8, moov.count)
         guard ok, index.body - index.start == 8 else { return nil }
-        return Data(d[..<media.start] + moov + d[media.start..<index.start] + d[index.end...])
+        var out = Data(d[..<media.start])
+        out.append(contentsOf: moov)
+        out.append(contentsOf: d[media.start..<index.start])
+        out.append(contentsOf: d[index.end...])
+        return out
     }
 
     private static func number(_ d: [UInt8], _ at: Int, _ n: Int) -> Int { (0..<n).reduce(0) { $0 << 8 | Int(d[at + $1]) } }
