@@ -13,7 +13,7 @@ scripts/build-app.sh
 open ".build/iPod Simulator.app"
 ```
 
-The assistant downloads the iPod software from Apple, creates an iPod and copies music from a folder you choose. Your files are only read, never changed.
+The assistant downloads the iPod software from Apple, creates an iPod and copies music from a folder you choose. Your files are only read, never changed. Songs without a cover of their own get it from the album's folder or from the Mac's Music app, which asks for permission the first time.
 
 | iPod | Mac |
 | --- | --- |
@@ -27,7 +27,7 @@ Hold a key to hold the button. You can also click and drag on the iPod's own whe
 
 ## What works
 
-Music (MP3, AAC, Apple Lossless), artwork, playlists, podcasts, audiobooks, photos and slideshows, movies (H.264, MPEG-4), contacts, calendars, notes, settings, suspend and resume. Purchased games are listed, but the firmware refuses to open them. The [worklog](docs/worklog.md) has the details and known gaps.
+Music (MP3, AAC, Apple Lossless), artwork, playlists, podcasts, audiobooks, photos and slideshows, movies (H.264, MPEG-4), contacts, calendars, notes, settings, suspend and resume. Purchased games are listed, but the firmware refuses to open them, and this project does not work around their copy protection. The [worklog](docs/worklog.md) has the details and known gaps.
 
 ## Layout
 
