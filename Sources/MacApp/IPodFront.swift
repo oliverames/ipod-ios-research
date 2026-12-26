@@ -206,7 +206,7 @@ private struct Wheel: View {
                 }
             }.frame(width: size, height: size)
         }
-        .disabled(press == nil)
+        .disabled(press == nil).allowsHitTesting(press != nil).accessibilityHidden(press == nil)
     }
 
     @ViewBuilder private var rim: some View {

@@ -188,8 +188,9 @@ extension Session {
         let fade = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         NSAnimationContext.runAnimationGroup {
             $0.duration = fade ? 0.3 : 0
+            // Never quite zero: the Mac disables a button it cannot see, and Close needs it.
             for b in [.closeButton, .miniaturizeButton, .zoomButton] as [NSWindow.ButtonType] {
-                w.standardWindowButton(b)?.animator().alphaValue = on || w.styleMask.contains(.fullScreen) ? 1 : 0
+                w.standardWindowButton(b)?.animator().alphaValue = on || w.styleMask.contains(.fullScreen) ? 1 : 0.01
             }
         }
     }
@@ -254,9 +255,9 @@ struct ClassicWindow: View {
                 IPodFront(layout: Layout(.whole, fitting: g.size), paint: .silver) {
                     VStack(spacing: 12) {
                         Text("The classic can\u{2019}t start yet").font(.system(size: 22, weight: .semibold))
-                        Text("Apple\u{2019}s download needs a key that only a real iPod classic has. The 2005 and 2006 iPods work today.")
+                        Text("Apple\u{2019}s download needs a key that only a real iPod classic has. The 2005 and 2006 iPods work now.")
                             .font(.system(size: 16)).foregroundStyle(.white.opacity(0.85)).fixedSize(horizontal: false, vertical: true)
-                        Button("Set Up One of Those\u{2026}") { Hub.shared.wantsNew = true; openWindow(id: "library") }.controlSize(.large)
+                        Button("Set Up One of Those\u{2026}") { Hub.shared.wantsNew = true; openWindow(id: "library") }.buttonStyle(.borderedProminent).controlSize(.large)
                     }
                     .multilineTextAlignment(.center)
                     .padding(18).frame(maxWidth: .infinity, maxHeight: .infinity).environment(\.colorScheme, .dark)

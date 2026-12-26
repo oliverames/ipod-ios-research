@@ -102,6 +102,7 @@ struct MainCommands: Commands {
                 .keyboardShortcut("r", modifiers: [.command, .shift]).disabled(chosen == nil)
         }
         CommandGroup(replacing: .saveItem) {
+            Button("Close", systemImage: "xmark") { (NSApp.keyWindow ?? NSApp.mainWindow)?.performClose(nil) }.keyboardShortcut("w")
             Button("Take Screenshot", systemImage: "camera") { session?.takeScreenshot() }
                 .keyboardShortcut("s").disabled(session?.isOn != true)
         }
