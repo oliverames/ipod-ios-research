@@ -1,0 +1,16 @@
+# Worklog
+
+Newest first. "Seen" means seen on the emulated screen or in the app.
+
+## 2026-12-26
+
+- Photos appear. The iPod's parser stopped at the first photo because file name records did not state their padding. Seen on the 5.5G: the album list, thumbnails, full-screen photos and moving between them with the wheel.
+- The app has a library of saved iPods, a setup assistant and an icon. Both models boot to the menus and play music. Suspend and resume work.
+
+## Known gaps
+
+- Unit tests have not run. GitHub Actions is refusing jobs over billing.
+- Video files are listed but cannot be decoded.
+- Purchased games are listed but the firmware refuses to open them.
+- About shows no model number.
+- The emulated iPod does not sleep.

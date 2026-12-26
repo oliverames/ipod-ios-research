@@ -1,26 +1,50 @@
-# iPod software on iPhone: research notebook
+# iPod Simulator
 
-Research snapshot: 2026-10-29. This repository tracks feasibility of running Apple's original click-wheel iPod software on a modern ARM iPhone, ideally packaged as an IPA. The target is original firmware execution; a native touch wheel may provide input, but a recreated interface is not the goal.
+A Mac app, written in Swift, that runs Apple's own iPod software. It emulates the hardware of the iPod Video, and the menus, clock, player and built-in games on screen are Apple's firmware running unmodified. Nothing here recreates the interface.
 
-## What we know
+It supports the fifth-generation iPod of 2005 (5G) and the enhanced model of 2006 (5.5G), both with software 1.3.
 
-- The owner has a white plastic-front iPod Video described as having the “good DAC,” and reports having the full game library.
-- Exact generation (5G or 5.5G), capacity, firmware, and whether games are installed/purchased on-device or separate files are unconfirmed.
-- Desktop projects demonstrate original iPod firmware emulation to varying degrees. No reviewed source establishes a working iPhone IPA for iPod Video firmware.
-- A full game library does not establish emulator compatibility. Purchased titles in the leading 5.5G emulator currently fail to launch.
-- No physical device has been tested in this research. Upstream statements below are claims in project documentation, not independent verification.
+## Use it
 
-## Assessment
+Needs macOS 27 and Xcode's command line tools.
 
-There is a plausible research path, but an iPhone app remains unproven. First identify the device and preserve a verified backup. Then reproduce a firmware boot on desktop using a copy, measure emulator architecture and constraints, and assess an iOS port, input, audio, storage, and game compatibility. A booting menu or built-in Brick is not evidence that commercial games work.
+```sh
+scripts/build-app.sh
+open ".build/iPod Simulator.app"
+```
 
-## Notes
+The assistant downloads the iPod software from Apple, creates an iPod and copies music from a folder you choose. Your files are only read, never changed.
 
-- [Project comparison](docs/project-comparison.md)
-- [Preservation checklist](docs/preservation.md)
-- [Proposed architecture and staged plan](docs/plan.md)
-- [Open questions](docs/open-questions.md)
+| iPod | Mac |
+| --- | --- |
+| Turn the wheel | Two-finger scroll, or Up and Down |
+| Select | Click, or Return |
+| Menu | Esc or Delete |
+| Play/Pause | Space |
+| Previous, Next | Left, Right |
 
-## Scope and handling
+Hold a key to hold the button.
 
-Documentation and feasibility research only. No emulator implementation, device modification, firmware/game upload, or deployment has been performed. Do not place firmware, ROMs, disk images, purchased games, credentials, or extracted device data in this repository. Ownership does not authorize redistribution; use only lawful, personally sourced material and follow applicable terms and law. The preservation checklist starts with identification and backup, not firmware extraction or device modification.
+## What works
+
+Music (MP3, AAC, Apple Lossless), artwork, playlists, podcasts, audiobooks, photos, contacts, calendars, notes, settings, suspend and resume. Purchased games are listed, but the firmware refuses to open them. The [worklog](docs/worklog.md) has the details and known gaps.
+
+## Layout
+
+- `Sources/IPodCore`: the emulator, with no Mac dependencies
+- `Sources/IPodLibrary`: the disk, databases and thumbnails an iPod expects
+- `Sources/IPodImport`: copying from folders on the Mac
+- `Sources/MacApp`: the app
+- `Sources/ipodsim`, `Sources/ipodfiles`: command line tools for running and filling an iPod
+
+More: [how it works and what it simplifies](docs/emulator.md), [plan](docs/plan.md), [open questions](docs/open-questions.md), and the [October research](docs/project-comparison.md) that came first.
+
+## Handling
+
+Firmware, disk images, games, screenshots and personal data stay out of this repository. The app gets firmware only from Apple.
+
+## Credits
+
+Written from the public hardware research of [Rockbox](https://www.rockbox.org), iPodLinux, [ipod-emulator](https://github.com/siggifly/ipod-emulator), [clicky](https://github.com/daniel5151/clicky) and [qemu-ipod-classic](https://github.com/davidmonterocrespo24/qemu-ipod-classic). [VirtualBuddy](https://github.com/insidegui/VirtualBuddy) was a design reference for the library window. No code from these projects is included.
+
+iPod is a trademark of Apple Inc. This project is not affiliated with Apple.

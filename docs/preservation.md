@@ -1,6 +1,6 @@
 # Preservation checklist
 
-Planning checklist only; no physical-device actions have been performed. Preserve the source device and data before experimentation.
+Planning checklist from October 2026. No physical-device actions have been performed. Preserve the source device and data before experimentation.
 
 ## Before emulation work
 
