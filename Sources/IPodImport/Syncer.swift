@@ -113,7 +113,10 @@ public final class Syncer {
                         if songs.contains(Self.identity(s.track)) { skip("The same song is already on the iPod") }
                         else if storage.volume.freeBytes < s.track.bytes + min(200_000_000, storage.volume.totalBytes / 50) { skip("The iPod is full") }
                         else {
-                            try storage.add(s.track, from: s.file, cover: s.cover)
+                            do { try storage.add(s.track, from: s.file, cover: s.cover) } catch {
+                                try? storage.save() // the songs already copied and removed must still match the index
+                                throw error
+                            }
                             songs.insert(Self.identity(s.track))
                             if s.converted { result.converted += 1 }
                             result.added += 1
@@ -124,6 +127,8 @@ public final class Syncer {
                     report(p)
                 }
             }
+            // Looking for covers can take long, and the app can be closed meanwhile.
+            if result.added + result.removed > 0 { try storage.save() }
             if !result.cancelled { try await findCovers(&p, &result, cancelled, report) }
             if found.isEmpty, let first = music.first { result.skipped.append(Skipped(path: first.path, reason: "No music in this folder")) }
         }
@@ -163,11 +168,13 @@ public final class Syncer {
         guard !bare.isEmpty else { return }
         p = Progress(phase: .covers, total: bare.count, freeBytes: storage.volume.freeBytes)
         report(p)
-        let covers = Covers(), searchesMusic = bare.contains { !storage.askedForCover.contains($0.source) }
+        let covers = Covers()
+        var searchesMusic = bare.contains { !storage.askedForCover.contains($0.source) }
+        if searchesMusic { searchesMusic = await covers.openLibrary(cancelled: cancelled) }
         var ask: [String: Track] = [:]
         for t in bare {
             if cancelled() { result.cancelled = true; return }
-            try autoreleasepool {
+            autoreleasepool {
                 // The source is the file's path, size and date.
                 let path = t.source.split(separator: "|", omittingEmptySubsequences: false).dropLast(2).joined(separator: "|")
                 guard !path.isEmpty else { return }
@@ -181,14 +188,19 @@ public final class Syncer {
         guard searchesMusic else { return }
         covers.summarize()
         result.changed = true
-        if !ask.isEmpty {
-            var given = 0
-            let answered = try await Covers.askMusic(ask.keys.sorted(), cancelled: cancelled, found: { id, picture in
-                if let t = ask[id], set(picture, of: t) { given += 1 }
-            }, step: { p.done += $0; report(p) })
-            Covers.log.info("The Music app \(answered ? "answered" : "refused", privacy: .public): \(given) of \(ask.count) covers")
-        }
-        if cancelled() { result.cancelled = true } else { storage.askedForCover = Set(bare.map(\.source)) }
+        var given = 0, open = Set(ask.values.map(\.source))
+        let answer = ask.isEmpty ? .complete : await Covers.askMusic(ask.keys.sorted(), cancelled: cancelled, found: { id, picture in
+            if let t = ask[id], set(picture, of: t) { given += 1 }
+        }, done: { ids in
+            for id in ids { if let t = ask[id] { open.remove(t.source) } }
+            p.done += ids.count
+            report(p)
+        })
+        Covers.log.info("Music app: \(String(describing: answer), privacy: .public), \(given) of \(ask.count) covers")
+        // A refusal is final until there are new songs. After a failure the rest are asked about again next time.
+        if answer == .refused { open = [] }
+        storage.askedForCover = Set(bare.map(\.source)).subtracting(open)
+        if answer == .cancelled { result.cancelled = true }
     }
     private func set(_ picture: Data, of t: Track) -> Bool {
         let key = Covers.key(picture)

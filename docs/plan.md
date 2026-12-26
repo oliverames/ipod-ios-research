@@ -2,8 +2,8 @@
 
 Open work is in the [issues](https://github.com/oliverames/ipod-ios-research/issues). The next three steps:
 
-1. Check movies and photos on the 5G ([#2](https://github.com/oliverames/ipod-ios-research/issues/2)).
-2. Finish the window checks ([#3](https://github.com/oliverames/ipod-ios-research/issues/3)).
+1. Work through the [testing list](https://github.com/oliverames/ipod-ios-research/issues/2), starting with movies and photos on the 5G.
+2. Clear up the wording and the wait of the first cover search ([#8](https://github.com/oliverames/ipod-ios-research/issues/8)).
 3. Purchased games: find one that its owner bought, then test the route through iTunes ([#4](https://github.com/oliverames/ipod-ios-research/issues/4)).
 
 Later: an iPhone app. The core has no Mac dependencies, but speed, distribution and touch control are untested.

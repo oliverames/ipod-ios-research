@@ -21,9 +21,21 @@ final class Covers {
         return image
     }
 
-    /// The cover the Mac's Music library gives out. Reading the library can take a while.
+    /// Reads the Mac's Music library, which can take minutes on a busy Mac. Returns false if it cannot be read or the person stops waiting.
+    func openLibrary(cancelled: () -> Bool) async -> Bool {
+        let box = Box()
+        Thread.detachNewThread { let l = Self.load(); box.lock.withLock { box.library = l; box.isReady = true } }
+        guard await Self.wait(cancelled, until: { box.lock.withLock { box.isReady } }) else { return false }
+        library = box.library
+        return library != nil
+    }
+    private final class Box: @unchecked Sendable {
+        let lock = NSLock()
+        var library: [String: ITLibMediaItem]?, isReady = false
+    }
+
+    /// The cover the Music library gives out.
     func pictureInLibrary(_ file: URL) -> Data? {
-        if library == nil { library = Self.load() }
         guard let item = library?[Self.place(file)] else { return nil }
         known += 1
         if item.hasArtworkAvailable { marked += 1 }
@@ -66,40 +78,59 @@ final class Covers {
     end keep
     """
 
-    /// Asks the Music app, which holds covers that its library does not give out. It opens in the background and closes again if it was not open.
-    /// Returns false if the Mac or the person refuses.
-    static func askMusic(_ ids: [String], cancelled: () -> Bool, found: (String, Data) throws -> Void, step: (Int) -> Void) async throws -> Bool {
-        let bundle = "com.apple.Music", wasOpen = !NSRunningApplication.runningApplications(withBundleIdentifier: bundle).isEmpty
-        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { return false }
-        if !wasOpen {
-            let quiet = NSWorkspace.OpenConfiguration()
-            quiet.activates = false; quiet.hides = true; quiet.addsToRecentItems = false
-            _ = try await NSWorkspace.shared.openApplication(at: app, configuration: quiet)
-        }
-        defer { if !wasOpen { NSRunningApplication.runningApplications(withBundleIdentifier: bundle).forEach { $0.terminate() } } }
-        let place = FileManager.default.temporaryDirectory.appendingPathComponent("iPodSim-covers-" + UUID().uuidString)
-        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: false)
-        defer { try? FileManager.default.removeItem(at: place) }
-        for from in stride(from: 0, to: ids.count, by: 25) {
-            if cancelled() { return true }
-            let part = Array(ids[from..<min(from + 25, ids.count)])
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            p.arguments = ["-e", script, place.path] + part
-            p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
-            let status = try await withCheckedThrowingContinuation { (c: CheckedContinuation<Int32, Error>) in
-                p.terminationHandler = { c.resume(returning: $0.terminationStatus) }
-                do { try p.run() } catch { p.terminationHandler = nil; c.resume(throwing: error) }
-            }
-            guard status == 0 else { log.error("The Music app did not answer (\(status))"); return false }
-            for id in part {
-                let f = place.appendingPathComponent(id)
-                if let d = try? Data(contentsOf: f), !d.isEmpty { try found(id, d) }
-                try? FileManager.default.removeItem(at: f)
-            }
-            step(part.count)
+    enum Answer { case complete, refused, failed, cancelled }
+
+    /// Two iPods can sync at once, but only one at a time may open and close Music.
+    private static let turn = DispatchSemaphore(value: 1)
+    private static func wait(_ cancelled: () -> Bool, until ready: () -> Bool) async -> Bool {
+        while !ready() {
+            if cancelled() { return false }
+            try? await Task.sleep(for: .milliseconds(100))
         }
         return true
+    }
+
+    /// Asks the Music app, which holds covers that its library does not give out. It opens in the background and closes again if it was not open.
+    /// `done` gets the songs that Music has answered for.
+    static func askMusic(_ ids: [String], cancelled: () -> Bool, found: (String, Data) -> Void, done: ([String]) -> Void) async -> Answer {
+        guard await wait(cancelled, until: { turn.wait(timeout: .now()) == .success }) else { return .cancelled }
+        defer { turn.signal() }
+        let bundle = "com.apple.Music"
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { return .failed }
+        var opened: NSRunningApplication?
+        if NSRunningApplication.runningApplications(withBundleIdentifier: bundle).isEmpty {
+            let quiet = NSWorkspace.OpenConfiguration()
+            quiet.activates = false; quiet.hides = true; quiet.addsToRecentItems = false
+            do { opened = try await NSWorkspace.shared.openApplication(at: app, configuration: quiet) } catch {
+                log.error("The Music app did not open: \(error.localizedDescription, privacy: .public)")
+                return .failed
+            }
+        }
+        // Someone who starts using Music meanwhile brings it out of hiding, and keeps it.
+        defer { if let opened, opened.isHidden, !opened.isActive { opened.terminate() } }
+        let place = FileManager.default.temporaryDirectory.appendingPathComponent("iPodSim-covers-" + UUID().uuidString)
+        guard (try? FileManager.default.createDirectory(at: place, withIntermediateDirectories: false)) != nil else { return .failed }
+        defer { try? FileManager.default.removeItem(at: place) }
+        for from in stride(from: 0, to: ids.count, by: 25) {
+            let part = Array(ids[from..<min(from + 25, ids.count)]), p = Process(), complaint = Pipe()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            p.arguments = ["-e", script, place.path] + part
+            p.standardOutput = FileHandle.nullDevice; p.standardError = complaint
+            guard (try? p.run()) != nil else { return .failed }
+            guard await wait(cancelled, until: { !p.isRunning }) else { p.terminate(); return .cancelled }
+            guard p.terminationStatus == 0 else {
+                let text = String(decoding: complaint.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                log.error("The Music app did not answer: \(text, privacy: .public)")
+                return text.contains("-1743") ? .refused : .failed
+            }
+            for id in part {
+                let f = place.appendingPathComponent(id)
+                if let d = try? Data(contentsOf: f), !d.isEmpty { found(id, d) }
+                try? FileManager.default.removeItem(at: f)
+            }
+            done(part)
+        }
+        return .complete
     }
 
     func summarize() { Self.log.info("Without a cover in the file: \(self.known) found in the Music library, \(self.marked) marked as having a cover, \(self.held) with one to read, \(self.given) covers given") }
@@ -115,9 +146,9 @@ final class Covers {
     }
 
     /// The Mac may refuse, or have no Music library. Songs then stay without a cover.
-    private static func load() -> [String: ITLibMediaItem] {
+    private static func load() -> [String: ITLibMediaItem]? {
         let l: ITLibrary
-        do { l = try ITLibrary(apiVersion: "1.1") } catch { log.error("The Music library cannot be read: \(error.localizedDescription, privacy: .public)"); return [:] }
+        do { l = try ITLibrary(apiVersion: "1.1") } catch { log.error("The Music library cannot be read: \(error.localizedDescription, privacy: .public)"); return nil }
         log.info("Music library: \(l.allMediaItems.count) items, \(l.allMediaItems.count { $0.location != nil }) with a file, \(l.allMediaItems.count { $0.hasArtworkAvailable }) with a cover")
         return Dictionary(l.allMediaItems.compactMap { i in i.location.map { (place($0), i) } }, uniquingKeysWith: { a, _ in a })
     }
