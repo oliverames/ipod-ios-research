@@ -3,7 +3,9 @@
 /// The 16-bit host bus and the coprocessor's memory are modeled directly. The
 /// coprocessor's own program (vmcs.bin, which the firmware uploads) is not run.
 /// This class answers in its place: it publishes the channel directory that
-/// program would publish, and carries out the display requests sent to it.
+/// program would publish, and carries out the display requests sent to it. It
+/// also answers the text commands of the slideshow program. Slides change with
+/// a plain cut, because the animated transitions are part of that program.
 public final class BCM2722 {
     unowned(unsafe) var machine: Machine!
 
@@ -31,14 +33,21 @@ public final class BCM2722 {
     private var nextSurface: UInt32 = 0
     private var elements: [UInt32: UInt32] = [:] // element handle to resource handle
     private var visible: UInt32?
+    private struct Slideshow {
+        var active = false, loading = false, onPanel = true
+        var width = 0, height = 0, sequence: UInt32 = 0
+    }
+    private var slideshow = Slideshow()
 
     // Layout of the channel directory. The firmware takes whatever it is given.
     private static let directory: UInt32 = 0x40000
     private static let surfaces: UInt32 = 0x200000
-    private static let channels: [(tag: UInt16, record: UInt32, tx: UInt32, rx: UInt32)] = [
-        (1, 0x100, 0x1000, 0x3000), (2, 0x180, 0x5000, 0x7000), (7, 0x200, 0x9000, 0xB000),
+    private static let slide: UInt32 = 0x600000
+    private static let channels: [(tag: UInt16, record: UInt32, tx: UInt32, rx: UInt32, size: UInt32)] = [
+        (1, 0x100, 0x1000, 0x3000, 0x2000), (2, 0x180, 0x5000, 0x7000, 0x2000), (7, 0x200, 0x9000, 0xB000, 0x2000),
+        (6, 0x280, 0xD000, 0xE000, 0x1000), // requests from the coprocessor to the host
     ]
-    private static let ringSize: UInt32 = 0x2000
+    private static let hostRequests = 3
     private static let magic: UInt32 = 0xF1A5_5A1F
 
     init() {
@@ -49,7 +58,7 @@ public final class BCM2722 {
 
     func state(_ s: Snapshot) {
         s.array(&panel); s.bytes(memory, Self.memorySize); s.table(&registers); s.array(&ports); s.table(&resources)
-        s.value(&nextHandle); s.value(&nextSurface); s.table(&elements); s.value(&visible); s.value(&bootCount)
+        s.value(&nextHandle); s.value(&nextSurface); s.table(&elements); s.value(&visible); s.value(&bootCount); s.value(&slideshow)
         if s.loading { frameCount += 1 } // so that the host draws the panel again
     }
 
@@ -118,7 +127,7 @@ public final class BCM2722 {
         }
         memory.storeBytes(of: v, toByteOffset: Int(a & 0x7F_FFFE), as: UInt16.self)
         // The last half of a transmit write pointer block is the doorbell.
-        if a & 0xF == 0xE && a >= Self.directory + 0x100 && a < Self.directory + 0x280 {
+        if a & 0xF == 0xE && a >= Self.directory + 0x100 && a < Self.directory + 0x300 {
             for (i, c) in Self.channels.enumerated() where a == Self.directory + c.record + 0x2E { serve(i) }
         }
     }
@@ -137,15 +146,15 @@ public final class BCM2722 {
     /// and publishes the channel directory.
     private func start() {
         bootCount += 1
-        resources = [:]; elements = [:]; visible = nil; nextSurface = 0
+        resources = [:]; elements = [:]; visible = nil; nextSurface = 0; slideshow = Slideshow()
         let base = Self.directory
         for a in stride(from: base, to: base + 0x400, by: 4) { setWord(a, 0) }
         for (i, c) in Self.channels.enumerated() {
             setHalf(base + UInt32(i) * 2, c.record)
             let r = base + c.record
             setHalf(r + 4, UInt32(c.tag))
-            setHalf(r + 6, c.tx); setHalf(r + 8, c.tx + Self.ringSize)
-            setHalf(r + 0xA, c.rx); setHalf(r + 0xC, c.rx + Self.ringSize)
+            setHalf(r + 6, c.tx); setHalf(r + 8, c.tx + c.size)
+            setHalf(r + 0xA, c.rx); setHalf(r + 0xC, c.rx + c.size)
             setHalf(r + 0x10, c.tx); setHalf(r + 0x20, c.tx)
             setHalf(r + 0x30, c.rx); setHalf(r + 0x40, c.rx)
         }
@@ -170,9 +179,7 @@ public final class BCM2722 {
                 }
                 frameCount += 1
             }
-        case 8:
-            for i in panel.indices { panel[i] = 0 }
-            frameCount += 1
+        case 8: clear()
         default: machine.trace.note("video command", command)
         }
         setWord(0x1F8, 0)
@@ -190,7 +197,7 @@ public final class BCM2722 {
 
     private func serve(_ index: Int) {
         let c = Self.channels[index], base = Self.directory, r = base + c.record
-        let end = c.tx + Self.ringSize
+        let end = c.tx + c.size
         let write = UInt32(half(r + 0x20))
         var read = UInt32(half(r + 0x10))
         func take() -> UInt32 {
@@ -199,7 +206,7 @@ public final class BCM2722 {
             if read == end { read = c.tx }
             return v
         }
-        func available() -> UInt32 { write >= read ? write - read : write + Self.ringSize - read }
+        func available() -> UInt32 { write >= read ? write - read : write + c.size - read }
         while available() >= 16 {
             let start = read
             let magic = take(), sequence = take(), opcode = take(), length = take() & 0xFFFF
@@ -207,6 +214,7 @@ public final class BCM2722 {
             let padded = (length + 15) & ~15
             guard available() >= padded else { read = start; break }
             let payload = (0..<(padded / 4)).map { _ in take() }
+            if index == Self.hostRequests { answered(sequence, payload); continue }
             requestCount += 1
             reply(index, sequence, opcode, answer(c.tag, opcode, payload))
         }
@@ -215,8 +223,9 @@ public final class BCM2722 {
 
     private func answer(_ tag: UInt16, _ opcode: UInt32, _ p: [UInt32]) -> [UInt32] {
         if tag != 2 {
-            machine.trace.video("channel tag \(tag) op \(opcode): " + Self.text(p))
-            return [0, 0, 0, 0]
+            let command = Self.text(p)
+            machine.trace.video("channel tag \(tag) op \(opcode): " + command)
+            return Self.words(tag == 1 ? run(command) : "")
         }
         machine.trace.video("display op \(opcode) " + p.map { String($0, radix: 16) }.joined(separator: " "))
         let handle = nextHandle
@@ -236,7 +245,7 @@ public final class BCM2722 {
             if let h = p.first(where: { elements[$0] != nil }) { elements[h] = nil }
             return [0, 0, 0, 0]
         case 2: // submit
-            if let v = visible, let s = resources[v] { show(s.address, s.width, s.height, pitch: s.pitch) }
+            if !slideshow.active, let v = visible, let s = resources[v] { show(s.address, s.width, s.height, pitch: s.pitch) }
             return [0, 0, 0, 0]
         case 9:
             for h in p where resources[h] != nil { resources[h] = nil }
@@ -253,13 +262,73 @@ public final class BCM2722 {
         return String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
     }
 
+    /// A reply as the host expects it: text, ended by a zero, in whole blocks of 16 bytes.
+    private static func words(_ s: String) -> [UInt32] {
+        let b = [UInt8](s.utf8), n = (b.count / 16 + 1) * 4
+        return (0..<n).map { w in (0..<4).reduce(0) { $0 | (w * 4 + $1 < b.count ? UInt32(b[w * 4 + $1]) << UInt32($1 * 8) : 0) } }
+    }
+
+    // MARK: Text commands
+
+    private func run(_ command: String) -> String {
+        let w = command.split(separator: " ")
+        func size(_ name: String) -> Int {
+            command.split(whereSeparator: { " ?&".contains($0) }).first { $0.hasPrefix(name + "=") }.flatMap { Int($0.dropFirst(name.count + 1)) } ?? 0
+        }
+        switch w.first ?? "" {
+        case "load_application": return "task=1"
+        case "ss_region": slideshow.onPanel = w.count > 1 && w[1] == "0"
+        case "ss_selectplay" where w.count > 1:
+            slideshow.active = true
+            slideshow.width = size("width"); slideshow.height = size("height")
+            if w[1].hasPrefix("i:next:") { requestSlide() } else if slideshow.onPanel { clear() }
+        case "ss_stop":
+            slideshow.active = false; slideshow.loading = false
+            attention(false)
+        case "ss_get_status":
+            return slideshow.active ? "state=playstill substate=\(slideshow.loading ? "decoding" : "ready")" : "state=idle"
+        default: break
+        }
+        return ""
+    }
+
+    private func clear() {
+        for i in panel.indices { panel[i] = 0 }
+        frameCount += 1
+    }
+
+    /// Asks the host to copy the next picture into the coprocessor's memory.
+    private func requestSlide() {
+        let c = Self.channels[Self.hostRequests], bytes = slideshow.width * slideshow.height * 2
+        guard half(Self.directory + c.record + 4) == c.tag, bytes > 0, Int(Self.slide) + bytes <= Self.memorySize else { return }
+        slideshow.loading = true
+        slideshow.sequence &+= 1
+        reply(Self.hostRequests, slideshow.sequence, 0x5B, [0, Self.slide, UInt32(bytes), 0])
+        // One bit for each channel flips to get the host's attention; the host copies it back.
+        let flags = half(Self.directory + 0x20), seen = half(Self.directory + 0x10)
+        let bit = UInt16(0x100) << UInt16(Self.hostRequests)
+        setHalf(Self.directory + 0x20, UInt32((flags & ~bit) | (~seen & bit)))
+        attention(true)
+    }
+
+    /// Pin J1. The firmware waits for it to rise and then fall, so it stays up until the host answers.
+    private func attention(_ on: Bool) { machine.gpio.setInput(port: 9, bit: 2, high: on) }
+
+    private func answered(_ sequence: UInt32, _ p: [UInt32]) {
+        attention(false)
+        machine.trace.video("host answered \(sequence): " + p.map { String($0, radix: 16) }.joined(separator: " "))
+        guard slideshow.loading, sequence == slideshow.sequence else { return }
+        slideshow.loading = false
+        if slideshow.active, slideshow.onPanel, p.first ?? 0 > 0 { show(Self.slide, slideshow.width, slideshow.height, pitch: slideshow.width * 2) }
+    }
+
     private func reply(_ index: Int, _ sequence: UInt32, _ opcode: UInt32, _ payload: [UInt32]) {
         let c = Self.channels[index], base = Self.directory, r = base + c.record
         var write = UInt32(half(r + 0x40))
         for v in [Self.magic, sequence, opcode, UInt32(payload.count * 4)] + payload {
             setWord(base + write, v)
             write += 4
-            if write == c.rx + Self.ringSize { write = c.rx }
+            if write == c.rx + c.size { write = c.rx }
         }
         setHalf(r + 0x40, write)
     }
