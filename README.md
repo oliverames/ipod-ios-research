@@ -48,3 +48,7 @@ Firmware, disk images, games, screenshots and personal data stay out of this rep
 Written from the public hardware research of [Rockbox](https://www.rockbox.org), iPodLinux, [ipod-emulator](https://github.com/siggifly/ipod-emulator), [clicky](https://github.com/daniel5151/clicky) and [qemu-ipod-classic](https://github.com/davidmonterocrespo24/qemu-ipod-classic). [VirtualBuddy](https://github.com/insidegui/VirtualBuddy) was a design reference for the library window. No code from these projects is included.
 
 iPod is a trademark of Apple Inc. This project is not affiliated with Apple.
+
+## Licence
+
+[MIT](LICENSE). It covers this project's code only, not Apple's software.
