@@ -269,7 +269,7 @@ final class Store {
 
 @MainActor @Observable
 final class SyncJob {
-    private(set) var progress = Syncer.Progress()
+    private(set) var progress = Syncer.Progress() { didSet { if progress.phase != oldValue.phase { time() } } }
     private(set) var isRunning = false
     @ObservationIgnored private var stop = Flag()
     @ObservationIgnored private var after: [() -> Void] = []
@@ -283,18 +283,24 @@ final class SyncJob {
     var title: String {
         if stop.isSet { return "Stopping" }
         switch progress.phase {
-        case .looking: return isSlow ? "Click Allow in the Mac\u{2019}s message" : "Looking through the folders"
+        case .looking: return isSlow ? "If the Mac asks, click Allow" : "Looking through the folders"
+        case .covers: return isSlow && progress.done == 0 ? "If the Mac asks, click Allow" : "Finding album covers"
         case .music: return progress.total == 0 ? "Checking music" : "Copying music, \(progress.done) of \(progress.total)"
         case .games: return "Copying games, \(progress.done) of \(progress.total)"
         case .finishing: return "Updating the library"
         }
     }
 
-    /// The Mac holds the first look inside a folder until someone answers its question.
+    /// The Mac holds the first look inside a folder or the Music library until someone answers its question.
     private var isSlow = false
     init() {
         isRunning = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in if self?.progress.phase == .looking { self?.isSlow = true } }
+        time()
+    }
+    private func time() {
+        isSlow = false
+        let phase = progress.phase
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in if self?.progress.phase == phase { self?.isSlow = true } }
     }
     func cancel() { stop.set(); progress.current = "" }
     func whenDone(_ f: @escaping () -> Void) { if isRunning { after.append(f) } else { f() } }

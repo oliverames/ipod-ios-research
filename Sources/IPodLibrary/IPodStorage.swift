@@ -29,14 +29,22 @@ public final class IPodStorage {
         t.file = String(format: "iPod_Control/Music/F%02d/S%03d.%@", t.id % 50, t.id / 50, file.pathExtension.lowercased())
         try volume.copy(from: file, to: t.file)
         if let cover, !cover.pictures.isEmpty {
-            if contents.covers[cover.key] == nil {
-                contents.covers[cover.key] = contents.covers.count
-                newCovers.append(cover.pictures)
-            }
+            if !hasCover(cover.key) { addCover(cover.key, cover.pictures) }
             t.artwork = contents.covers[cover.key]
         }
         contents.next += 1
         contents.tracks.append(t)
+    }
+
+    public func hasCover(_ key: String) -> Bool { contents.covers[key] != nil }
+    /// Takes a picture in each cover format.
+    public func addCover(_ key: String, _ pictures: [Data]) {
+        contents.covers[key] = contents.covers.count
+        newCovers.append(pictures)
+    }
+    public func setCover(_ key: String, of id: Int) {
+        guard let i = contents.tracks.firstIndex(where: { $0.id == id }) else { return }
+        contents.tracks[i].artwork = contents.covers[key]
     }
 
     public func remove(_ ids: Set<Int>) throws {

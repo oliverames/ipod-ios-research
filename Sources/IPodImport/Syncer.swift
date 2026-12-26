@@ -1,6 +1,5 @@
 import AVFoundation
 import CoreGraphics
-import CryptoKit
 import Foundation
 import ImageIO
 import IPodCore
@@ -9,7 +8,7 @@ import IPodLibrary
 /// Brings an iPod's disk in line with folders on the Mac. The folders are only ever read.
 public final class Syncer {
     public struct Progress: Equatable, Sendable {
-        public enum Phase: Sendable { case looking, music, games, finishing }
+        public enum Phase: Sendable { case looking, music, covers, games, finishing }
         public var phase = Phase.looking, done = 0, total = 0, current = "", freeBytes = 0
         public init(phase: Phase = .looking, done: Int = 0, total: Int = 0, current: String = "", freeBytes: Int = 0) {
             self.phase = phase; self.done = done; self.total = total; self.current = current; self.freeBytes = freeBytes
@@ -124,6 +123,7 @@ public final class Syncer {
                     report(p)
                 }
             }
+            if !result.cancelled { try findCovers(&p, &result, cancelled, report) }
             if found.isEmpty, let first = music.first { result.skipped.append(Skipped(path: first.path, reason: "No music in this folder")) }
         }
 
@@ -153,6 +153,32 @@ public final class Syncer {
         result.freeBytes = storage.volume.freeBytes
         result.totalBytes = storage.volume.totalBytes
         return result
+    }
+
+    /// Looks for the covers of songs that have none, on every sync, because one may have been added since.
+    private func findCovers(_ p: inout Progress, _ result: inout Outcome, _ cancelled: () -> Bool, _ report: (Progress) -> Void) throws {
+        let bare = storage.tracks.filter { $0.artwork == nil }
+        guard !bare.isEmpty else { return }
+        p = Progress(phase: .covers, total: bare.count, freeBytes: storage.volume.freeBytes)
+        report(p)
+        let covers = Covers()
+        for t in bare {
+            if cancelled() { result.cancelled = true; return }
+            try autoreleasepool {
+                // The source is the file's path, size and date.
+                let path = t.source.split(separator: "|", omittingEmptySubsequences: false).dropLast(2).joined(separator: "|")
+                guard !path.isEmpty, let picture = covers.picture(for: URL(fileURLWithPath: path)) else { return }
+                let key = Covers.key(picture)
+                if !storage.hasCover(key) {
+                    guard let image = Self.decode(picture) else { return }
+                    storage.addCover(key, Thumbnails.covers.map { Self.pixels(image, $0, fill: false) })
+                }
+                storage.setCover(key, of: t.id)
+                result.changed = true
+            }
+            p.done += 1
+            report(p)
+        }
     }
 
     /// Adds one file, with details that its tags cannot give.
@@ -215,11 +241,10 @@ public final class Syncer {
             t.bitrate = seconds > 0 ? Int((Double(t.bytes) * 8 / seconds / 1000).rounded()) : 0
             t.source = found.source
             var cover: (String, [Data])?
-            if let picture, let image = decode(picture) { cover = (hex(SHA256.hash(data: picture)), Thumbnails.covers.map { pixels(image, $0, fill: false) }) }
+            if let picture, let image = decode(picture) { cover = (Covers.key(picture), Thumbnails.covers.map { pixels(image, $0, fill: false) }) }
             return .success(Prepared(track: t, file: source, converted: !playable, cover: cover))
         } catch let r as Reason { return .failure(r) } catch { return .failure(Reason(text: error.localizedDescription)) }
     }
-    private static func hex<D: Sequence>(_ d: D) -> String where D.Element == UInt8 { d.map { String(format: "%02x", $0) }.joined() }
 
     /// Decodes the first few seconds, which fails for protected or broken audio.
     /// The reader blocks its thread and needs others to finish, so it stays off Swift's shared threads.
