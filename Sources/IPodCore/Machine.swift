@@ -165,6 +165,7 @@ public final class Machine: Bus {
         schedule(disk.update(now))
         schedule(wheel.update(now))
         schedule(dma.update(now))
+        schedule(video.update(now))
     }
 
     // MARK: Core sleep and wake

@@ -4,7 +4,7 @@ import Foundation
 /// reading it back, so both directions always agree on the layout.
 /// Raise `version` whenever a device gains, loses or reorders a field.
 final class Snapshot {
-    static let version: UInt32 = 2
+    static let version: UInt32 = 3
     static let magic: UInt32 = 0x646F_5069 // "iPod"
 
     let loading: Bool

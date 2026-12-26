@@ -168,9 +168,14 @@ extension Session {
     }
     /// The close, minimize and full screen buttons come and go with the controls.
     func showFrame(_ on: Bool) {
-        guard let w = screen.window, let bar = w.standardWindowButton(.closeButton)?.superview else { return }
+        guard let w = screen.window else { return }
         let fade = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        NSAnimationContext.runAnimationGroup { $0.duration = fade ? 0.3 : 0; bar.animator().alphaValue = on || w.styleMask.contains(.fullScreen) ? 1 : 0 }
+        NSAnimationContext.runAnimationGroup {
+            $0.duration = fade ? 0.3 : 0
+            for b in [.closeButton, .miniaturizeButton, .zoomButton] as [NSWindow.ButtonType] {
+                w.standardWindowButton(b)?.animator().alphaValue = on || w.styleMask.contains(.fullScreen) ? 1 : 0
+            }
+        }
     }
 
     func copyScreen() {

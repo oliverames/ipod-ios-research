@@ -4,8 +4,9 @@
 /// coprocessor's own program (vmcs.bin, which the firmware uploads) is not run.
 /// This class answers in its place: it publishes the channel directory that
 /// program would publish, and carries out the display requests sent to it. It
-/// also answers the text commands of the slideshow program. Slides change with
-/// a plain cut, because the animated transitions are part of that program.
+/// also answers the text commands of the slideshow and movie programs. Slides
+/// change with a plain cut, because the animated transitions are part of that
+/// program.
 public final class BCM2722 {
     unowned(unsafe) var machine: Machine!
 
@@ -27,17 +28,26 @@ public final class BCM2722 {
     }
     private var ports = [Port(), Port()]
 
-    private struct Resource { var width = 0, height = 0, pitch = 0, address: UInt32 = 0 }
+    private struct Resource {
+        var width = 0, height = 0, pitch = 0, address: UInt32 = 0
+        var hasAlpha = false, opacity = 100
+        var bytes: UInt32 { UInt32(truncatingIfNeeded: (pitch * height + 0xFFF) & ~0xFFF) }
+    }
+    /// A picture on the display. Those below layer 0 lie under a movie or a slide, the others over it.
+    private struct Element { var layer: Int32 = 0, resource: UInt32 = 0, x = 0, y = 0 }
     private var resources: [UInt32: Resource] = [:]
     private var nextHandle: UInt32 = 1
-    private var nextSurface: UInt32 = 0
-    private var elements: [UInt32: UInt32] = [:] // element handle to resource handle
-    private var visible: UInt32?
+    private var elements: [UInt32: Element] = [:]
     private struct Slideshow {
-        var active = false, loading = false, onPanel = true
+        var active = false, loading = false, onPanel = true, loaded = false
         var width = 0, height = 0, sequence: UInt32 = 0
     }
     private var slideshow = Slideshow()
+    private var movie: Movie?
+    private struct Region { var x = 0, y = 0, width = 0, height = 0 }
+    private var region = Region() // where the movie goes
+    private var movieSequence: UInt32 = 0, movieTime = UInt64.max
+    private var calls: UInt8 = 0 // channels that hold the attention line up
 
     // Layout of the channel directory. The firmware takes whatever it is given.
     private static let directory: UInt32 = 0x40000
@@ -47,7 +57,7 @@ public final class BCM2722 {
         (1, 0x100, 0x1000, 0x3000, 0x2000), (2, 0x180, 0x5000, 0x7000, 0x2000), (7, 0x200, 0x9000, 0xB000, 0x2000),
         (6, 0x280, 0xD000, 0xE000, 0x1000), // requests from the coprocessor to the host
     ]
-    private static let hostRequests = 3
+    private static let movieData = 2, hostRequests = 3
     private static let magic: UInt32 = 0xF1A5_5A1F
 
     init() {
@@ -58,8 +68,18 @@ public final class BCM2722 {
 
     func state(_ s: Snapshot) {
         s.array(&panel); s.bytes(memory, Self.memorySize); s.table(&registers); s.array(&ports); s.table(&resources)
-        s.value(&nextHandle); s.value(&nextSurface); s.table(&elements); s.value(&visible); s.value(&bootCount); s.value(&slideshow)
-        if s.loading { frameCount += 1 } // so that the host draws the panel again
+        s.value(&nextHandle); s.table(&elements); s.value(&bootCount); s.value(&slideshow)
+        s.value(&region); s.value(&movieSequence); s.value(&calls)
+        var name = Array((movie?.name ?? "").utf8), header = movie?.header ?? [], at = [movie == nil ? -1 : movie!.position, movie?.paused == true ? 1 : 0]
+        s.array(&name); s.array(&header); s.array(&at)
+        if s.loading {
+            movie = nil; movieTime = .max
+            if at.count == 2, at[0] >= 0 {
+                movie = Movie(name: String(decoding: name, as: UTF8.self), header: header, position: at[0], paused: at[1] == 1, send: sendMovie, read: bytes)
+                startMovieClock()
+            }
+            frameCount += 1 // so that the host draws the panel again
+        }
     }
 
     // MARK: Host bus
@@ -129,6 +149,7 @@ public final class BCM2722 {
         // The last half of a transmit write pointer block is the doorbell.
         if a & 0xF == 0xE && a >= Self.directory + 0x100 && a < Self.directory + 0x300 {
             for (i, c) in Self.channels.enumerated() where a == Self.directory + c.record + 0x2E { serve(i) }
+            if a == Self.directory + Self.channels[Self.movieData].record + 0x3E { attention(Self.movieData, false) } // the host took the request
         }
     }
 
@@ -146,7 +167,8 @@ public final class BCM2722 {
     /// and publishes the channel directory.
     private func start() {
         bootCount += 1
-        resources = [:]; elements = [:]; visible = nil; nextSurface = 0; slideshow = Slideshow()
+        resources = [:]; elements = [:]; slideshow = Slideshow()
+        movie = nil; movieTime = .max; region = Region(); calls = 0
         let base = Self.directory
         for a in stride(from: base, to: base + 0x400, by: 4) { setWord(a, 0) }
         for (i, c) in Self.channels.enumerated() {
@@ -215,6 +237,7 @@ public final class BCM2722 {
             guard available() >= padded else { read = start; break }
             let payload = (0..<(padded / 4)).map { _ in take() }
             if index == Self.hostRequests { answered(sequence, payload); continue }
+            if index == Self.movieData { hosted(sequence, opcode, payload); continue }
             requestCount += 1
             reply(index, sequence, opcode, answer(c.tag, opcode, payload))
         }
@@ -232,20 +255,30 @@ public final class BCM2722 {
         switch opcode {
         case 8 where p.count >= 5: // resource create: name, format, width, height, pitch
             nextHandle += 1
-            let w = Int(p[2] & 0xFFFF), h = Int(p[3] & 0xFFFF), pitch = Int(p[4] & 0xFFFF)
-            let address = Self.surfaces + nextSurface
-            nextSurface &+= UInt32(truncatingIfNeeded: (pitch * h + 0xFFF) & ~0xFFF)
-            resources[handle] = Resource(width: w, height: h, pitch: pitch, address: address)
-            return [handle, address, 0, 0]
-        case 3: // element add: names the resource to put on the display
+            var r = Resource(width: Int(p[2] & 0xFFFF), height: Int(p[3] & 0xFFFF), pitch: Int(p[4] & 0xFFFF), hasAlpha: p[1] == 0xF)
+            r.address = Self.surfaces // the first gap that is large enough
+            for used in resources.values.sorted(by: { $0.address < $1.address }) {
+                if used.address >= r.address + r.bytes { break }
+                r.address = max(r.address, used.address + used.bytes)
+            }
+            if r.address + r.bytes > Self.slide { machine.trace.note("display memory full", r.bytes); r.address = Self.surfaces }
+            resources[handle] = r
+            return [handle, r.address, 0, 0]
+        case 3: // element add: display, layer, -, resource, position on the display, position in the resource, size
             nextHandle += 1
-            if p.count > 3, case let source = p[3], resources[source] != nil { elements[handle] = source; visible = source }
+            if p.count > 4, resources[p[3]] != nil {
+                elements[handle] = Element(layer: Int32(bitPattern: p[1]), resource: p[3], x: Int(Int16(truncatingIfNeeded: p[4])), y: Int(Int16(truncatingIfNeeded: p[4] >> 16)))
+            }
             return [handle, 0, 0, 0]
         case 4:
             if let h = p.first(where: { elements[$0] != nil }) { elements[h] = nil }
             return [0, 0, 0, 0]
         case 2: // submit
-            if !slideshow.active, let v = visible, let s = resources[v] { show(s.address, s.width, s.height, pitch: s.pitch) }
+            compose()
+            return [0, 0, 0, 0]
+        case 16 where p.count > 1: // opacity, in percent
+            resources[p[0]]?.opacity = Int(min(100, p[1]))
+            compose()
             return [0, 0, 0, 0]
         case 9:
             for h in p where resources[h] != nil { resources[h] = nil }
@@ -253,6 +286,58 @@ public final class BCM2722 {
         default:
             nextHandle += 1
             return [handle, 0, 0, 0]
+        }
+    }
+
+    /// Draws what the display shows: the elements in the order of their layers, with a movie or a slide between them.
+    private func compose() {
+        let order = elements.sorted { ($0.value.layer, $0.key) < ($1.value.layer, $1.key) }
+        for i in panel.indices { panel[i] = 0 }
+        for e in order where e.value.layer < 0 { draw(e.value) }
+        if slideshow.active, slideshow.onPanel {
+            if slideshow.loaded { show(Self.slide, slideshow.width, slideshow.height, pitch: slideshow.width * 2) } else { clear() }
+        }
+        if movie != nil, region.width > 0, region.height > 0 { drawMovie() }
+        for e in order where e.value.layer >= 0 { draw(e.value) }
+        frameCount += 1
+    }
+
+    private func draw(_ e: Element) {
+        guard let r = resources[e.resource], r.opacity > 0 else { return }
+        for y in max(0, -e.y)..<max(max(0, -e.y), min(r.height, Self.height - e.y)) {
+            let row = r.address + UInt32(y * r.pitch)
+            for x in max(0, -e.x)..<max(max(0, -e.x), min(r.width, Self.width - e.x)) {
+                let at = (e.y + y) * Self.width + e.x + x
+                if r.hasAlpha {
+                    let c = word(row + UInt32(x * 4)) // red, green, blue, alpha
+                    blend(at, (Int(c & 0xFF), Int(c >> 8 & 0xFF), Int(c >> 16 & 0xFF)), Int(c >> 24) * r.opacity / 100)
+                } else {
+                    let c = Int(half(row + UInt32(x * 2)))
+                    if r.opacity == 100 { panel[at] = UInt16(c) }
+                    else { blend(at, ((c >> 11) * 255 / 31, (c >> 5 & 63) * 255 / 63, (c & 31) * 255 / 31), 255 * r.opacity / 100) }
+                }
+            }
+        }
+    }
+
+    private func blend(_ at: Int, _ c: (Int, Int, Int), _ a: Int) {
+        guard a > 0 else { return }
+        let b = Int(panel[at])
+        func mix(_ over: Int, _ under: Int, _ top: Int) -> UInt16 { UInt16((over * a * top + under * 255 * (255 - a) + 32512) / 65025) }
+        panel[at] = mix(c.0, b >> 11, 31) << 11 | mix(c.1, b >> 5 & 63, 63) << 5 | mix(c.2, b & 31, 31)
+    }
+
+    /// The movie keeps its shape, with black around it.
+    private func drawMovie() {
+        for y in max(0, region.y)..<max(max(0, region.y), min(Self.height, region.y + region.height)) {
+            for x in max(0, region.x)..<max(max(0, region.x), min(Self.width, region.x + region.width)) { panel[y * Self.width + x] = 0 }
+        }
+        guard let p = movie?.picture else { return }
+        var w = region.width, h = (region.width * p.height + p.width / 2) / p.width
+        if h > region.height { h = region.height; w = (region.height * p.width + p.height / 2) / p.height }
+        let s = p.scaled(w, h), left = region.x + (region.width - w) / 2, top = region.y + (region.height - h) / 2
+        for y in 0..<h where top + y >= 0 && top + y < Self.height {
+            for x in 0..<w where left + x >= 0 && left + x < Self.width { panel[(top + y) * Self.width + left + x] = s.pixels[y * w + x] }
         }
     }
 
@@ -279,14 +364,28 @@ public final class BCM2722 {
         case "load_application": return "task=1"
         case "ss_region": slideshow.onPanel = w.count > 1 && w[1] == "0"
         case "ss_selectplay" where w.count > 1:
-            slideshow.active = true
+            slideshow.active = true; slideshow.loaded = false
             slideshow.width = size("width"); slideshow.height = size("height")
             if w[1].hasPrefix("i:next:") { requestSlide() } else if slideshow.onPanel { clear() }
         case "ss_stop":
-            slideshow.active = false; slideshow.loading = false
-            attention(false)
+            slideshow.active = false; slideshow.loading = false; slideshow.loaded = false
+            attention(Self.hostRequests, false)
         case "ss_get_status":
             return slideshow.active ? "state=playstill substate=\(slideshow.loading ? "decoding" : "ready")" : "state=idle"
+        case "mp_selectplay" where w.count > 1 && w[1].hasPrefix("passthru:"):
+            movie?.close()
+            movie = Movie(name: String(w[1].dropFirst(9)), start: w.count > 2 ? Int(w[2]) ?? 0 : 0, send: sendMovie, read: bytes)
+            startMovieClock()
+        case "mp_region":
+            let n = (command.split(separator: "\"").dropFirst().first ?? "").split(separator: " ").compactMap { Int($0) }
+            if n.count == 4 { region = Region(x: n[0], y: n[1], width: n[2], height: n[3]) }
+            else if command.contains("dest=fullscreen") { region = Region(width: Self.width, height: Self.height) }
+            compose()
+        case "mp_play": movie?.paused = false
+        case "mp_pause": movie?.paused = true
+        case "mp_seek" where w.count > 1: movie?.seek(Int(w[1]) ?? 0)
+        case "mp_stop": movie?.close(); movie = nil; movieTime = .max
+        case "mp_get_status": return movie?.status ?? "paused=idle state=idle substate=ready"
         default: break
         }
         return ""
@@ -303,23 +402,66 @@ public final class BCM2722 {
         guard half(Self.directory + c.record + 4) == c.tag, bytes > 0, Int(Self.slide) + bytes <= Self.memorySize else { return }
         slideshow.loading = true
         slideshow.sequence &+= 1
-        reply(Self.hostRequests, slideshow.sequence, 0x5B, [0, Self.slide, UInt32(bytes), 0])
+        call(Self.hostRequests, slideshow.sequence, 0x5B, [0, Self.slide, UInt32(bytes), 0])
+    }
+
+    /// Sends the host a request of the coprocessor's own.
+    private func call(_ index: Int, _ sequence: UInt32, _ opcode: UInt32, _ payload: [UInt32]) {
+        reply(index, sequence, opcode, payload)
         // One bit for each channel flips to get the host's attention; the host copies it back.
         let flags = half(Self.directory + 0x20), seen = half(Self.directory + 0x10)
-        let bit = UInt16(0x100) << UInt16(Self.hostRequests)
+        let bit = UInt16(0x100) << UInt16(index)
         setHalf(Self.directory + 0x20, UInt32((flags & ~bit) | (~seen & bit)))
-        attention(true)
+        attention(index, true)
     }
 
     /// Pin J1. The firmware waits for it to rise and then fall, so it stays up until the host answers.
-    private func attention(_ on: Bool) { machine.gpio.setInput(port: 9, bit: 2, high: on) }
+    private func attention(_ index: Int, _ on: Bool) {
+        if on { calls |= 1 << UInt8(index) } else { calls &= ~(1 << UInt8(index)) }
+        machine.gpio.setInput(port: 9, bit: 2, high: calls != 0)
+    }
+
+    // MARK: Movies
+
+    private var sendMovie: (Movie.Request, [UInt32]) -> UInt32 {
+        { [unowned self] request, payload in
+            movieSequence &+= 1
+            machine.trace.video("movie asks \(request) \(movieSequence) " + payload.prefix(6).map { String($0, radix: 16) }.joined(separator: " "))
+            call(Self.movieData, movieSequence, request.rawValue, payload)
+            return movieSequence
+        }
+    }
+    private var bytes: (UInt32, Int) -> [UInt8] {
+        { [unowned self] a, n in Array(UnsafeRawBufferPointer(start: memory + Int(a), count: n)) }
+    }
+
+    private func hosted(_ sequence: UInt32, _ opcode: UInt32, _ p: [UInt32]) {
+        machine.trace.video("movie gets op \(String(opcode, radix: 16)) \(sequence): " + p.prefix(opcode == 0x60 ? 180 : 12).map { String($0, radix: 16) }.joined(separator: " "))
+        switch opcode {
+        case 0x60: movie?.open(p)
+        case 0x61: movie?.packet(sequence, p)
+        case 0x62: movie?.failed()
+        default: break
+        }
+    }
+
+    private static let step = 441 // samples, a hundredth of a second
+    private func startMovieClock() { movieTime = machine.now; machine.schedule(movieTime) }
+
+    func update(_ now: UInt64) -> UInt64 {
+        while movieTime <= now, let movie {
+            movieTime += machine.ticks(10_000)
+            if movie.advance(Self.step, output: machine.audio.push), region.width > 0 { compose() }
+        }
+        return movieTime
+    }
 
     private func answered(_ sequence: UInt32, _ p: [UInt32]) {
-        attention(false)
+        attention(Self.hostRequests, false)
         machine.trace.video("host answered \(sequence): " + p.map { String($0, radix: 16) }.joined(separator: " "))
         guard slideshow.loading, sequence == slideshow.sequence else { return }
         slideshow.loading = false
-        if slideshow.active, slideshow.onPanel, p.first ?? 0 > 0 { show(Self.slide, slideshow.width, slideshow.height, pitch: slideshow.width * 2) }
+        if slideshow.active, slideshow.onPanel, p.first ?? 0 > 0 { slideshow.loaded = true; compose() }
     }
 
     private func reply(_ index: Int, _ sequence: UInt32, _ opcode: UInt32, _ payload: [UInt32]) {

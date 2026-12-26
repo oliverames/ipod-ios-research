@@ -27,7 +27,7 @@ Hold a key to hold the button. The controls float over the iPod's window and hid
 
 ## What works
 
-Music (MP3, AAC, Apple Lossless), artwork, playlists, podcasts, audiobooks, photos and slideshows, contacts, calendars, notes, settings, suspend and resume. Purchased games are listed, but the firmware refuses to open them. The [worklog](docs/worklog.md) has the details and known gaps.
+Music (MP3, AAC, Apple Lossless), artwork, playlists, podcasts, audiobooks, photos and slideshows, movies (H.264, MPEG-4), contacts, calendars, notes, settings, suspend and resume. Purchased games are listed, but the firmware refuses to open them. The [worklog](docs/worklog.md) has the details and known gaps.
 
 ## Layout
 
