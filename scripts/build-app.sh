@@ -27,6 +27,12 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSAppleMusicUsageDescription</key><string>To copy songs from your music folder to your iPod. Your files are never changed.</string>
+    <key>NSDocumentsFolderUsageDescription</key><string>To copy music and games from the folders you choose to your iPod.</string>
+    <key>NSDownloadsFolderUsageDescription</key><string>To copy music and games from the folders you choose to your iPod.</string>
+    <key>NSDesktopFolderUsageDescription</key><string>To copy from the folders you choose, and to save screenshots.</string>
+    <key>NSRemovableVolumesUsageDescription</key><string>To copy music and games from the folders you choose to your iPod.</string>
+    <key>NSNetworkVolumesUsageDescription</key><string>To copy music and games from the folders you choose to your iPod.</string>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSExceptionDomains</key>
@@ -38,5 +44,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
-codesign --force --sign - "$app"
+# A steady signature lets the Mac remember the folders it was allowed to open. Without one it asks after every build.
+identity=${SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk '/Apple Development/ {print $2; exit}')}
+codesign --force --sign "${identity:--}" "$app"
 echo "$app"

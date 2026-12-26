@@ -283,14 +283,19 @@ final class SyncJob {
     var title: String {
         if stop.isSet { return "Stopping" }
         switch progress.phase {
-        case .looking: return "Looking through the folders"
+        case .looking: return isSlow ? "Waiting for the Mac. If it asks to open your folder, click Allow." : "Looking through the folders"
         case .music: return progress.total == 0 ? "Checking music" : "Copying music, \(progress.done) of \(progress.total)"
         case .games: return "Copying games, \(progress.done) of \(progress.total)"
         case .finishing: return "Updating the library"
         }
     }
 
-    init() { isRunning = true }
+    /// The Mac holds the first look inside a folder until someone answers its question.
+    private var isSlow = false
+    init() {
+        isRunning = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in if self?.progress.phase == .looking { self?.isSlow = true } }
+    }
     func cancel() { stop.set(); progress.current = "" }
     func whenDone(_ f: @escaping () -> Void) { if isRunning { after.append(f) } else { f() } }
 
