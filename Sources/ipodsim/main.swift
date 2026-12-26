@@ -17,7 +17,10 @@ usage:
     --memory 32|64       megabytes of SDRAM
     --shot T:FILE        write the screen to a PNG at T seconds; repeatable
     --at T:EVENT         input at T seconds; repeatable. EVENT is menu, play,
-                         next, previous, select, scroll+N or scroll-N
+                         next, previous, select, scroll+N or scroll-N.
+                         menu+2 holds for two seconds, menu&select holds both,
+                         hold and unhold move the switch, down and up (or
+                         down+2) act as arrow keys, pad-90 as a trackpad
     --watch A-B          log device accesses in a physical address range
     --break A,B          log arrivals at program counters
     --recent N           print the last N program counters of each core
@@ -102,16 +105,24 @@ if wav != nil { machine.audio.onFrame = { samples.append($0) } }
 let names: [String: WheelButtons] = ["menu": .menu, "play": .play, "next": .next, "previous": .previous, "select": .select]
 var actions: [(Double, () -> Void)] = []
 var wheel = 0
+var input = WheelInput()
 for (t, e) in inputs {
     if let b = names[e] {
         actions.append((t, { machine.wheel.press(b) }))
         actions.append((t + 0.12, { machine.wheel.release(b) }))
     } else if e == "hold" || e == "unhold" {
-        actions.append((t, { machine.gpio.setInput(port: 0, bit: 0x20, high: e == "unhold") }))
+        actions.append((t, { machine.gpio.holdSwitch = e == "hold" }))
     } else if let plus = e.firstIndex(of: "+"), let s = Double(e[e.index(after: plus)...]), e[..<plus].split(separator: "&").allSatisfy({ names[String($0)] != nil }) {
         let b = e[..<plus].split(separator: "&").reduce(into: WheelButtons()) { $0.insert(names[String($1)]!) }
         actions.append((t, { machine.wheel.press(b) }))
         actions.append((t + s, { machine.wheel.release(b) }))
+    } else if e.hasPrefix("down") || e.hasPrefix("up") {
+        let d: WheelInput.Direction = e.hasPrefix("down") ? .down : .up
+        let s = e.firstIndex(of: "+").flatMap { Double(e[e.index(after: $0)...]) } ?? 0.05
+        actions.append((t, { input.startTurning(d, at: Double(machine.microseconds) / 1000) }))
+        actions.append((t + s, { input.stopTurning(d) }))
+    } else if e.hasPrefix("pad"), let points = Double(e.dropFirst(3)) {
+        for k in 0..<16 { actions.append((t + Double(k) * 0.016, { input.scroll(points: points / 16, momentum: false) })) }
     } else if e.hasPrefix("scroll"), let n = Int(e.dropFirst(6)), n != 0 {
         actions.append((t, { machine.wheel.touch(position: wheel) }))
         for k in 1...abs(n) { actions.append((t + Double(k) * 0.012, { wheel += n.signum(); machine.wheel.touch(position: wheel) })) }
@@ -131,6 +142,7 @@ actions.sort { $0.0 < $1.0 }
 let begin = Date()
 func advance(to t: Double) -> Bool {
     while Double(machine.microseconds) < t * 1e6 {
+        for a in input.advance(to: Double(machine.microseconds) / 1000) { machine.wheel.apply(a) }
         machine.run(milliseconds: 2)
         if Date().timeIntervalSince(begin) > wall { print("stopped at the real-time limit"); return false }
     }

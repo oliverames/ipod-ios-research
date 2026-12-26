@@ -355,6 +355,7 @@ public final class Machine: Bus {
         let word = a & ~3, shifted = value << ((a & 3) * 8)
         switch word {
         case 0x7000_2800..<0x7000_2900: audio.write(word & 0xFF, shifted)
+        case 0x7000_A000: merge(a, value, size: size); audio.clicker(slot(word).pointee)
         case 0x7000_6000, 0x7000_6040: trace.serial(UInt8(truncatingIfNeeded: value))
         case 0x7000_C000..<0x7000_C100: i2c.write(word & 0xFF, shifted, size: size)
         case 0x7000_C100..<0x7000_C200: wheel.write(word & 0xFF, shifted, now)

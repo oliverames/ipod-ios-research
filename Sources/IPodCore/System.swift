@@ -123,6 +123,14 @@ public final class GPIO {
         input[11] = 0x08 // L3 high: no main charger. L4 low: no USB charger.
     }
 
+    /// The LCD backlight, which the firmware switches with pin B3.
+    public var backlight: Bool { regs[1 * 12 + 1] & regs[2 * 12 + 1] & 8 != 0 }
+
+    public var holdSwitch: Bool {
+        get { input[0] & 0x20 == 0 }
+        set { setInput(port: 0, bit: 0x20, high: !newValue) }
+    }
+
     public func setInput(port: Int, bit: UInt32, high: Bool) {
         let old = input[port]
         input[port] = high ? old | bit : old & ~bit

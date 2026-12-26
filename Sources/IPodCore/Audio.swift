@@ -8,6 +8,14 @@ public final class AudioOutput {
     public var onFrame: ((UInt32) -> Void)?
     private var half: UInt32?
 
+    /// Called when the firmware drives the clicker, with its tone in hertz, or
+    /// with zero to silence it.
+    public var onClicker: ((Double) -> Void)?
+
+    func clicker(_ v: UInt32) {
+        onClicker?(v & 0x8000_0000 != 0 ? 91225 / Double(max(1, v & 0xFF)) : 0)
+    }
+
     public var sampleRate: UInt64 { 44100 }
 
     func read(_ offset: UInt32) -> UInt32 {

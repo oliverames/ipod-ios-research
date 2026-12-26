@@ -25,16 +25,28 @@ public final class ClickWheel {
     private var touched = false
     public private(set) var framesDelivered = 0
 
+    /// Holding Menu and Select together resets the iPod. The wheel controller
+    /// does this without the processor's help, so the host has to act on it.
+    public private(set) var resetRequested = false
+    private static let resetChord: WheelButtons = [.menu, .select]
+    static let resetHold: UInt64 = 6_000_000 // microseconds
+    private var resetDue: UInt64 = .max
+
     // MARK: Host input
 
     public func press(_ b: WheelButtons) {
         buttons.insert(b)
+        if buttons.isSuperset(of: Self.resetChord), resetDue == .max {
+            resetDue = machine.now + machine.ticks(Self.resetHold)
+            machine.schedule(resetDue)
+        }
         // Pushing one of the four ring buttons also puts a finger on the wheel there.
         if let at = Self.places.first(where: { b.contains($0.0) })?.1 { position = at; touched = true }
         enqueue()
     }
     public func release(_ b: WheelButtons) {
         buttons.remove(b)
+        if !buttons.isSuperset(of: Self.resetChord) { resetDue = .max }
         if !b.isDisjoint(with: Self.ring), buttons.isDisjoint(with: Self.ring) { touched = false }
         enqueue()
     }
@@ -90,6 +102,11 @@ public final class ClickWheel {
     }
 
     func update(_ now: UInt64) -> UInt64 {
+        if now >= resetDue { resetDue = .max; resetRequested = true }
+        return min(resetDue, updateFrames(now))
+    }
+
+    private func updateFrames(_ now: UInt64) -> UInt64 {
         if now >= replyDue {
             replyDue = .max
             deliver(0x8000_023A | buttons.rawValue << 16)
