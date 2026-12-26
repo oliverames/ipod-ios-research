@@ -36,8 +36,11 @@ Music (MP3, AAC, Apple Lossless), artwork, playlists, podcasts, audiobooks, phot
 - `Sources/IPodImport`: copying from folders on the Mac
 - `Sources/MacApp`: the app
 - `Sources/ipodsim`, `Sources/ipodfiles`: command line tools for running and filling an iPod
+- `scripts/capture`: tools that take pictures of the interface
 
-More: [how it works and what it simplifies](docs/emulator.md), [plan](docs/plan.md), [open questions](docs/open-questions.md), and the [October research](docs/project-comparison.md) that came first.
+The tests cover the core and the library, need no firmware, and run on GitHub: `sh scripts/check.sh`. `scripts/release.sh` makes the signed and notarized download.
+
+More: [how it works and what it simplifies](docs/emulator.md), [plan and decisions](docs/plan.md), [open questions](docs/open-questions.md), and the [October research](docs/project-comparison.md) that came first.
 
 ## Handling
 

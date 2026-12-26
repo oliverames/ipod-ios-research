@@ -1,9 +1,23 @@
 # Plan
 
-1. Finish the simulator: album covers, movies and photos on the 5G, and the remaining window checks (full screen, Reduce Transparency, Increase Contrast, keyboard and trackpad).
-2. Purchased games: they are listed, but the firmware refuses to open them. Find out whether games a person bought on their own account can be authorised the way iTunes did it. No copy protection is removed or worked around.
-3. Open source: choose a licence, run the tests in the cloud, then publish.
-4. Portable: support more Macs, and offer a signed download that needs no build tools.
-5. iPhone: the core has no Mac dependencies, but no iPhone app exists. Speed, distribution and touch control are untested.
+Open work is in the [issues](https://github.com/oliverames/ipod-ios-research/issues). The next three steps:
 
-The iPod classic is on hold: its software is encrypted with a key inside the chip.
+1. Check movies and photos on the 5G ([#2](https://github.com/oliverames/ipod-ios-research/issues/2)).
+2. Finish the window checks ([#3](https://github.com/oliverames/ipod-ios-research/issues/3)).
+3. Purchased games: find one that its owner bought, then test the route through iTunes ([#4](https://github.com/oliverames/ipod-ios-research/issues/4)).
+
+Later: an iPhone app. The core has no Mac dependencies, but speed, distribution and touch control are untested.
+
+## Decided
+
+- MIT licence, public repository, and a ready-made Mac download.
+- Firmware comes only from Apple and is never patched. No copy protection is removed or worked around.
+- The window shows the whole iPod, with an option to hide the wheel.
+- No more interface pictures for now.
+
+## Dead ends
+
+- iPod classic: its software is encrypted with a key inside the chip ([#6](https://github.com/oliverames/ipod-ios-research/issues/6)).
+- The known archive of store games depends on other buyers' accounts ([#4](https://github.com/oliverames/ipod-ios-research/issues/4)).
+- Apple's iTunesLibrary framework says that songs have covers but hands over almost none, so the Music app is asked instead.
+- Lowering the battery voltage of a running iPod shows few levels, because the firmware averages it slowly. Start the iPod at each voltage.

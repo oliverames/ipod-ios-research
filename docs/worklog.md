@@ -4,6 +4,7 @@ Newest first. "Seen" means seen on the emulated screen or in the app.
 
 ## 2026-12-26
 
+- The unit tests ran for the first time, on GitHub's Linux machines. They found that the wheel kept turning for up to seven positions after a held arrow key was let go. It now stops at once.
 - Album covers that are not in the song files are found in the album's folder, the Music library or the Music app. In a library of 1,650 songs with no covers in the files, 1,603 now have one, and covers were seen in Now Playing. Songs are not copied again and the original files did not change. Each song is looked up once, so later syncs do not wait for the Music library. An image in the album's folder has not been tried with a real album.
 - The iPod window shows the whole iPod, in white or black, with a wheel that can be clicked, held and turned. Hide Wheel leaves a larger screen, and File > Take Screenshot saves a sharp picture. Tested with timed mouse events: a full turn is 96 positions each way, holds work on all five buttons, and hiding the wheel is smooth and stays centered. The wheel clicks on both models, 5 clicks per quarter turn. Black, white and the Classic message were seen in the app. Not yet checked: full screen, Reduce Transparency, Increase Contrast.
 - Songs from a real library sync and play in the app. Recordings of five songs matched their files, and closing and reopening the window carries on the same song. A library of 1,650 songs (15 GB) synced with none skipped, opened, scrolled and played, and the original files did not change.
@@ -15,7 +16,6 @@ Newest first. "Seen" means seen on the emulated screen or in the app.
 
 ## Known gaps
 
-- Unit tests have not run. GitHub Actions is refusing jobs over billing.
 - Movies have not been checked on the 5G.
 - Purchased games are listed but the firmware refuses to open them.
 - Photos have not been checked on the 5G.

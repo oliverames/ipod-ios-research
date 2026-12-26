@@ -32,3 +32,6 @@ DerivedData/
 .build/
 *.app/
 *.xcodeproj/
+
+# Python
+__pycache__/
