@@ -27,8 +27,19 @@ public final class ClickWheel {
 
     // MARK: Host input
 
-    public func press(_ b: WheelButtons) { buttons.insert(b); enqueue() }
-    public func release(_ b: WheelButtons) { buttons.remove(b); enqueue() }
+    public func press(_ b: WheelButtons) {
+        buttons.insert(b)
+        // Pushing one of the four ring buttons also puts a finger on the wheel there.
+        if let at = Self.places.first(where: { b.contains($0.0) })?.1 { position = at; touched = true }
+        enqueue()
+    }
+    public func release(_ b: WheelButtons) {
+        buttons.remove(b)
+        if !b.isDisjoint(with: Self.ring), buttons.isDisjoint(with: Self.ring) { touched = false }
+        enqueue()
+    }
+    private static let ring: WheelButtons = [.menu, .next, .play, .previous]
+    private static let places: [(WheelButtons, UInt32)] = [(.menu, 0), (.next, 24), (.play, 48), (.previous, 72)]
     public func touch(position p: Int) {
         position = UInt32(((p % 96) + 96) % 96); touched = true; enqueue()
     }

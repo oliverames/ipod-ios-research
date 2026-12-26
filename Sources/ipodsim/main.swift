@@ -106,6 +106,12 @@ for (t, e) in inputs {
     if let b = names[e] {
         actions.append((t, { machine.wheel.press(b) }))
         actions.append((t + 0.12, { machine.wheel.release(b) }))
+    } else if e == "hold" || e == "unhold" {
+        actions.append((t, { machine.gpio.setInput(port: 0, bit: 0x20, high: e == "unhold") }))
+    } else if let plus = e.firstIndex(of: "+"), let s = Double(e[e.index(after: plus)...]), e[..<plus].split(separator: "&").allSatisfy({ names[String($0)] != nil }) {
+        let b = e[..<plus].split(separator: "&").reduce(into: WheelButtons()) { $0.insert(names[String($1)]!) }
+        actions.append((t, { machine.wheel.press(b) }))
+        actions.append((t + s, { machine.wheel.release(b) }))
     } else if e.hasPrefix("scroll"), let n = Int(e.dropFirst(6)), n != 0 {
         actions.append((t, { machine.wheel.touch(position: wheel) }))
         for k in 1...abs(n) { actions.append((t + Double(k) * 0.012, { wheel += n.signum(); machine.wheel.touch(position: wheel) })) }
