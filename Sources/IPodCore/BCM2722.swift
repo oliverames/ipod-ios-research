@@ -351,8 +351,10 @@ public final class BCM2722 {
 
     /// A reply as the host expects it: text, ended by a zero, in whole blocks of 16 bytes.
     private static func words(_ s: String) -> [UInt32] {
-        let b = [UInt8](s.utf8), n = (b.count / 16 + 1) * 4
-        return (0..<n).map { w in (0..<4).reduce(0) { $0 | (w * 4 + $1 < b.count ? UInt32(b[w * 4 + $1]) << UInt32($1 * 8) : 0) } }
+        let b = [UInt8](s.utf8)
+        var words = [UInt32](repeating: 0, count: (b.count / 16 + 1) * 4)
+        for (i, v) in b.enumerated() { words[i / 4] |= UInt32(v) << UInt32(i % 4 * 8) }
+        return words
     }
 
     // MARK: Text commands

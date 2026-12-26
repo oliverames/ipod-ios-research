@@ -305,7 +305,7 @@ public final class FATVolume {
         b.replaceSubrange(p..<p + 11, with: name)
         b[p + 11] = attributes
         let t = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute], from: Date())
-        let day = max(0, t.year! - 1980) << 9 | t.month! << 5 | t.day!, time = t.hour! << 11 | t.minute! << 5
+        let day: Int = max(0, t.year! - 1980) << 9 | t.month! << 5 | t.day!, time: Int = t.hour! << 11 | t.minute! << 5
         for o in [14, 22] { set(&b, p + o, time, 2) }
         for o in [16, 18, 24] { set(&b, p + o, day, 2) }
         set(&b, p + 20, cluster >> 16, 2); set(&b, p + 26, cluster & 0xFFFF, 2); set(&b, p + 28, size, 4)
