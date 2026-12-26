@@ -64,7 +64,8 @@ public final class I2C {
 
     private func adc() -> Int {
         switch (pmu[0x2F] >> 1) & 7 {
-        case 0, 1, 2, 3: return min(1023, batteryMillivolts * 1024 / 6000)
+        // The chip measures how far the battery is above 3 volts. Fitted to the levels the iPod shows.
+        case 0, 1, 2, 3: return max(0, min(1023, (batteryMillivolts - 3000) * 1024 / 2400))
         default: return 0x200 // temperature and accessory inputs at mid scale
         }
     }

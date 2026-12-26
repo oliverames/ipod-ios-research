@@ -10,7 +10,7 @@ The firmware is never patched. These parts are not faithful to the hardware:
 
 - There is no boot ROM. The operating system is loaded the way the boot loader would leave it, so Apple's boot logo never appears.
 - The serial number and device information are made up for each iPod.
-- The display chip runs none of its own programs. It answers the messages the firmware sends to it. Slideshow transitions are plain cuts, and video is not decoded.
+- The display chip runs none of its own programs. It answers the messages the firmware sends to it. Slideshow transitions are plain cuts, and movies are decoded by the Mac.
 - Clocks are always locked, and I2C and display transfers finish at once.
 - Each core runs at 40 million instructions a second, and as fast as possible during startup.
 

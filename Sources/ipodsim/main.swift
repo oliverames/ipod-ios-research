@@ -187,13 +187,4 @@ for (a, n) in dumps {
         print("\(h(a + UInt32(row * 4))): " + (row..<min(n, row + 4)).map { h(machine.peek32(a + UInt32($0 * 4))) }.joined(separator: " "))
     }
 }
-if let wav {
-    var d = Data()
-    func le(_ v: Int, _ n: Int) { for b in 0..<n { d.append(UInt8(truncatingIfNeeded: v >> (b * 8))) } }
-    func text(_ s: String) { d.append(Data(s.utf8)) }
-    text("RIFF"); le(36 + samples.count * 4, 4); text("WAVEfmt "); le(16, 4); le(1, 2); le(2, 2); le(44100, 4); le(176400, 4); le(4, 2); le(16, 2)
-    text("data"); le(samples.count * 4, 4)
-    for s in samples { le(Int(s), 4) }
-    FileManager.default.createFile(atPath: wav, contents: d)
-    print("\(wav): \(samples.count) frames, \(samples.filter { $0 != 0 }.count) not silent")
-}
+if let wav { print(writeSound(samples, to: wav)) }

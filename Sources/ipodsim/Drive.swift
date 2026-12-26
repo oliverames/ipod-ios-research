@@ -34,8 +34,21 @@ Commands, one per line on standard input. Each answers with a line starting "ok"
   log LIST              write any of ata,video,dma,i2c,mmio to standard error; "log off" stops
   recent N              the last N program counters of the main processor
   break A,B             log arrivals at program counters; "break off" stops
+  sound FILE            save the sound from here on; "sound off" ends the file
   state                 frame number, backlight and time
 """
+
+/// Writes 16-bit stereo sound as a WAV file.
+func writeSound(_ samples: [UInt32], to path: String) -> String {
+    var d = Data()
+    func le(_ v: Int, _ n: Int) { for b in 0..<n { d.append(UInt8(truncatingIfNeeded: v >> (b * 8))) } }
+    func text(_ s: String) { d.append(Data(s.utf8)) }
+    text("RIFF"); le(36 + samples.count * 4, 4); text("WAVEfmt "); le(16, 4); le(1, 2); le(2, 2); le(44100, 4); le(176400, 4); le(4, 2); le(16, 2)
+    text("data"); le(samples.count * 4, 4)
+    for s in samples { le(Int(s), 4) }
+    guard FileManager.default.createFile(atPath: path, contents: d) else { return "could not write \(path)" }
+    return "\(path): \(samples.count) frames, \(samples.filter { $0 != 0 }.count) not silent"
+}
 
 /// Runs one iPod under the control of another program.
 func drive(_ firmware: FirmwareImage, _ path: String, _ configuration: Machine.Configuration) throws {
@@ -44,6 +57,7 @@ func drive(_ firmware: FirmwareImage, _ path: String, _ configuration: Machine.C
     try machine.boot(firmware)
     var saved: [String: (Data, [Int: [UInt8]])] = [:], place = 0
     let names: [Substring: WheelButtons] = ["menu": .menu, "play": .play, "next": .next, "previous": .previous, "select": .select]
+    var sound: [UInt32] = [], soundFile: String?
     func run(_ s: Double) { for _ in 0..<max(1, Int(s * 500)) { machine.run(milliseconds: 2) } }
     func buttons(_ s: Substring) -> WheelButtons? {
         var b = WheelButtons()
@@ -83,6 +97,11 @@ func drive(_ firmware: FirmwareImage, _ path: String, _ configuration: Machine.C
             guard let s = saved[String(w[1])] else { print("error no such moment"); continue }
             try machine.restore(s.0, clock: 0); disk.changed = s.1
         case "switch" where w.count > 1: machine.gpio.holdSwitch = w[1] == "on"; run(0.05)
+        case "sound" where w.count > 1:
+            machine.audio.onFrame = nil
+            if let f = soundFile { answer = "ok " + writeSound(sound, to: f) }
+            sound = []; soundFile = w[1] == "off" ? nil : String(line.dropFirst(6))
+            if soundFile != nil { machine.audio.onFrame = { sound.append($0) } }
         case "battery": machine.i2c.batteryMillivolts = Int(number(1, 4050))
         case "pin" where w.count == 4: machine.gpio.setInput(port: Int(w[1].utf8.first! & 31) - 1, bit: 1 << UInt32(number(2, 0)), high: w[3] == "1")
         case "state": answer = "ok frame \(machine.video.frameCount) backlight \(machine.gpio.backlight) seconds \(Double(machine.microseconds) / 1e6) asleep \(machine.isAsleep(0)) reset \(machine.wheel.resetRequested)"

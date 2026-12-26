@@ -26,8 +26,11 @@ public final class AudioOutput {
     }
 
     func write(_ offset: UInt32, _ v: UInt32) {
-        if offset == 0x40 { push(v) } else { regs[Int(offset >> 2)] = v }
+        if offset == 0x40 { pushFromHost(v) } else { regs[Int(offset >> 2)] = v }
     }
+
+    /// Sound from the processors. During a movie the display chip has the output, and the firmware sends silence.
+    func pushFromHost(_ frame: UInt32) { if !machine.video.hasSound { push(frame) } }
 
     func push(_ frame: UInt32) {
         framesWritten += 1
@@ -154,7 +157,7 @@ final class DMAController {
     }
 
     private func deliver(_ c: Channel, _ word: UInt32) {
-        if c.paced { machine.audio.push(word) } else { machine.busWrite(c.peripheral, word, size: 4, core: 0) }
+        if c.paced { machine.audio.pushFromHost(word) } else { machine.busWrite(c.peripheral, word, size: 4, core: 0) }
     }
     private func collect(_ c: Channel) -> UInt32 { machine.busRead(c.peripheral, size: 4, core: 0) }
 

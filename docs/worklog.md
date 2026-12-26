@@ -16,7 +16,6 @@ Newest first. "Seen" means seen on the emulated screen or in the app.
 - Unit tests have not run. GitHub Actions is refusing jobs over billing.
 - Movies have not been checked on the 5G.
 - Purchased games are listed but the firmware refuses to open them.
-- The battery icon always shows full.
 - Photos have not been checked on the 5G.
 - About shows no model number.
 - The emulated iPod does not sleep.

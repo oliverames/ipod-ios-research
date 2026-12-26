@@ -46,6 +46,8 @@ public final class BCM2722 {
     private var movie: Movie?
     private struct Region { var x = 0, y = 0, width = 0, height = 0 }
     private var region = Region() // where the movie goes
+    private var soundOn = false // the chip, rather than the processors, feeds the sound output
+    var hasSound: Bool { soundOn && movie != nil }
     private var movieSequence: UInt32 = 0, movieTime = UInt64.max
     private var calls: UInt8 = 0 // channels that hold the attention line up
 
@@ -69,7 +71,7 @@ public final class BCM2722 {
     func state(_ s: Snapshot) {
         s.array(&panel); s.bytes(memory, Self.memorySize); s.table(&registers); s.array(&ports); s.table(&resources)
         s.value(&nextHandle); s.table(&elements); s.value(&bootCount); s.value(&slideshow)
-        s.value(&region); s.value(&movieSequence); s.value(&calls)
+        s.value(&region); s.value(&movieSequence); s.value(&calls); s.value(&soundOn)
         var name = Array((movie?.name ?? "").utf8), header = movie?.header ?? [], at = [movie == nil ? -1 : movie!.position, movie?.paused == true ? 1 : 0]
         s.array(&name); s.array(&header); s.array(&at)
         if s.loading {
@@ -168,7 +170,7 @@ public final class BCM2722 {
     private func start() {
         bootCount += 1
         resources = [:]; elements = [:]; slideshow = Slideshow()
-        movie = nil; movieTime = .max; region = Region(); calls = 0
+        movie = nil; movieTime = .max; region = Region(); calls = 0; soundOn = false
         let base = Self.directory
         for a in stride(from: base, to: base + 0x400, by: 4) { setWord(a, 0) }
         for (i, c) in Self.channels.enumerated() {
@@ -381,6 +383,7 @@ public final class BCM2722 {
             if n.count == 4 { region = Region(x: n[0], y: n[1], width: n[2], height: n[3]) }
             else if command.contains("dest=fullscreen") { region = Region(width: Self.width, height: Self.height) }
             compose()
+        case "audio_enable" where w.count > 1: soundOn = w[1] == "1"
         case "mp_play": movie?.paused = false
         case "mp_pause": movie?.paused = true
         case "mp_seek" where w.count > 1: movie?.seek(Int(w[1]) ?? 0)

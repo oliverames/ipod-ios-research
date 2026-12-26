@@ -31,7 +31,9 @@ final class Movie {
     static let videoBuffer: (at: UInt32, size: UInt32) = (0x700000, 0x60000)
     static let audioBuffer: (at: UInt32, size: UInt32) = (0x780000, 0x10000)
 
-    private var waiting: UInt32?, complete = false, latest = 0
+    private var waiting: UInt32?, complete = false, arrived: [Int: Int] = [:], from = 0
+    /// How far every track has come, in milliseconds.
+    private var latest: Int { tracks.indices.map { arrived[$0] ?? from }.min() ?? from }
     private var partial: [UInt8] = [], joining = false
     private var pictures: [(time: Int, data: [UInt8])] = []
     private var sound: [UInt32] = [], played = 0
@@ -40,7 +42,7 @@ final class Movie {
 
     init(name: String, start: Int, send: @escaping (Request, [UInt32]) -> UInt32, read: @escaping (UInt32, Int) -> [UInt8]) {
         self.name = name; self.send = send; self.read = read
-        position = start * Self.rate / 1000
+        position = start * Self.rate / 1000; from = start
         // The name travels as text at a fixed place.
         var p = [UInt32](repeating: 0, count: 0x520 / 4)
         p[1] = UInt32(start)
@@ -92,12 +94,15 @@ final class Movie {
         if joining { partial += read(room.at, size) }
         if joining && p[6] & 2 != 0 {
             joining = false
-            latest = Int(p[2])
-            if tracks[index].isVideo { pictures.append((latest, partial)) } else {
+            let time = Int(p[2])
+            // After a jump the iPod starts from the next whole picture, so playing starts there too.
+            if arrived.isEmpty, time > milliseconds { position = time * Self.rate / 1000 }
+            arrived[index] = time
+            if tracks[index].isVideo { pictures.append((time, partial)) } else {
                 let samples = audioDecoder?.decode(partial) ?? []
                 if !soundStarted {
                     soundStarted = true
-                    let lead = latest * Self.rate / 1000 - position
+                    let lead = time * Self.rate / 1000 - position
                     if lead > 0 { sound += [UInt32](repeating: 0, count: min(lead, 10 * Self.rate)) } else { played = -lead }
                 }
                 sound += samples
@@ -120,7 +125,7 @@ final class Movie {
         let ms = max(0, duration > 0 ? min(ms, duration) : ms)
         pictures = []; sound = []; played = 0; soundStarted = false; partial = []; joining = false
         videoDecoder?.reset(); audioDecoder?.reset()
-        position = ms * Self.rate / 1000; latest = ms
+        position = ms * Self.rate / 1000; from = ms; arrived = [:]
         complete = false; ended = false; waiting = nil; showOne = true
         _ = send(.seek, [0, UInt32(ms), 0, 0])
         ask()
