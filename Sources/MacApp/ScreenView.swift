@@ -135,7 +135,7 @@ final class ScreenView: NSView {
     private func updateLight() {
         CATransaction.begin()
         CATransaction.setAnimationDuration(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.35)
-        picture.opacity = dimmed ? 0.35 : backlight ? 1 : 0.3
+        picture.opacity = dimmed ? 0.35 : backlight ? 1 : 0.55
         CATransaction.commit()
     }
 
