@@ -24,6 +24,7 @@ public struct WheelInput {
     private var lastMotion = 0.0
     private var nextTick = 0.0
     private var scrollKey: (direction: Direction, since: Double)?
+    private var repeating = false
     private var held: [(button: WheelButtons, since: Double)] = []
     private var releases: [(button: WheelButtons, at: Double)] = []
     private var queue: [Action] = []
@@ -66,12 +67,15 @@ public struct WheelInput {
     /// One arrow press moves one row. Holding it keeps turning, faster over time.
     public mutating func startTurning(_ d: Direction, at now: Double) {
         guard scrollKey?.direction != d else { return }
-        scrollKey = (d, now)
+        scrollKey = (d, now); repeating = false
         turn(d == .down ? Double(Self.row) : -Double(Self.row))
     }
 
+    /// A tap still finishes its row, but a held key stops where it is.
     public mutating func stopTurning(_ d: Direction) {
-        if scrollKey?.direction == d { scrollKey = nil }
+        guard scrollKey?.direction == d else { return }
+        scrollKey = nil
+        if repeating { pending = 0; repeating = false }
     }
 
     /// Trackpad motion in points. Positive moves up, as in `scrollingDeltaY`,
@@ -141,6 +145,7 @@ public struct WheelInput {
             nextTick = now + Self.tick
             if let k = scrollKey, now - k.since > Self.holdDelay {
                 let speed = min(2.5, 0.8 + (now - k.since - Self.holdDelay) / 1500)
+                repeating = true
                 turn(k.direction == .down ? speed : -speed)
             }
             if abs(pending) >= 1 {
