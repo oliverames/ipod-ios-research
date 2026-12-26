@@ -9,23 +9,27 @@ let coreFlags: [SwiftSetting] = [
 ]
 
 var products: [Product] = [
-    .library(name: "IPodCore", targets: ["IPodCore"]),
+    .library(name: "IPodCore", targets: ["IPodCore", "IPodLibrary"]),
     .executable(name: "ipodsim", targets: ["ipodsim"]),
 ]
 var targets: [Target] = [
     .target(name: "IPodCore", swiftSettings: coreFlags),
     .executableTarget(name: "ipodsim", dependencies: ["IPodCore"], swiftSettings: [.swiftLanguageMode(.v5)]),
-    .testTarget(name: "IPodCoreTests", dependencies: ["IPodCore"], swiftSettings: [.swiftLanguageMode(.v5)]),
+    .target(name: "IPodLibrary", dependencies: ["IPodCore"], swiftSettings: [.swiftLanguageMode(.v5)]),
+    .testTarget(name: "IPodCoreTests", dependencies: ["IPodCore", "IPodLibrary"], swiftSettings: [.swiftLanguageMode(.v5)]),
 ]
 
 #if os(macOS)
 products.append(.executable(name: "iPodSimulator", targets: ["iPodSimulator"]))
-targets.append(.executableTarget(name: "iPodSimulator", dependencies: ["IPodCore"], path: "Sources/MacApp", swiftSettings: [.swiftLanguageMode(.v5)]))
+products.append(.executable(name: "ipodfiles", targets: ["ipodfiles"]))
+targets.append(.target(name: "IPodImport", dependencies: ["IPodCore", "IPodLibrary"], swiftSettings: [.swiftLanguageMode(.v5)]))
+targets.append(.executableTarget(name: "ipodfiles", dependencies: ["IPodCore", "IPodLibrary", "IPodImport"], swiftSettings: [.swiftLanguageMode(.v5)]))
+targets.append(.executableTarget(name: "iPodSimulator", dependencies: ["IPodCore", "IPodLibrary", "IPodImport"], path: "Sources/MacApp", swiftSettings: [.swiftLanguageMode(.v5)]))
 #endif
 
 let package = Package(
     name: "iPodSim",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v15)],
     products: products,
     targets: targets
 )

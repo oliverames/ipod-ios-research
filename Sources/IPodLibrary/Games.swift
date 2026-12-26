@@ -1,0 +1,56 @@
+import Foundation
+
+/// A click wheel game as iTunes stored it: a folder named after its number,
+/// with a signed manifest and one executable for each kind of iPod.
+public struct Game: Identifiable, Equatable, Codable {
+    public let id: String, name: String, version: String
+    public var bytes = 0
+    /// The store's licence belongs to one account, and the iPod needs a key for it from iTunes.
+    public var licensed = false
+    /// Whether an executable for the iPod with video is included.
+    public var runsOnVideo = false
+    public var folder: URL?
+
+    private struct Manifest: Decodable {
+        struct Platform: Decodable { let PlatformID: Int?, ExecutablePath: String? }
+        let GUID: String?, Name: String?, Version: String?, Platforms: [Platform]?
+    }
+
+    public init?(folder: URL) {
+        guard let d = try? Data(contentsOf: folder.appendingPathComponent("Manifest.plist")),
+              let m = try? PropertyListDecoder().decode(Manifest.self, from: d), let platforms = m.Platforms else { return nil }
+        id = folder.lastPathComponent
+        name = m.Name ?? id
+        version = m.Version ?? ""
+        self.folder = folder
+        runsOnVideo = platforms.contains { $0.PlatformID == 1 }
+        licensed = platforms.contains { p in
+            p.ExecutablePath.map { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0 + ".sinf").path) } ?? false
+        }
+        bytes = files.reduce(0) { $0 + ((try? $1.url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
+    }
+
+    /// Finds games in a folder and the folders inside it.
+    public static func find(in folder: URL) -> [Game] {
+        var out: [Game] = []
+        func look(_ u: URL, _ depth: Int) {
+            if let g = Game(folder: u) { out.append(g); return }
+            guard depth > 0 else { return }
+            for c in (try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []
+            where (try? c.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true { look(c, depth - 1) }
+        }
+        look(folder, 6)
+        return out.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    var files: [(path: String, url: URL)] {
+        guard let folder, let walk = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey]) else { return [] }
+        var out: [(String, URL)] = []
+        let depth = folder.standardizedFileURL.pathComponents.count
+        while let f = walk.nextObject() as? URL {
+            guard (try? f.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true, f.lastPathComponent != ".DS_Store" else { continue }
+            out.append((f.standardizedFileURL.pathComponents.dropFirst(depth).joined(separator: "/"), f))
+        }
+        return out
+    }
+}
