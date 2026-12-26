@@ -31,6 +31,9 @@ Commands, one per line on standard input. Each answers with a line starting "ok"
   switch on|off         the Hold switch
   battery MV            battery voltage in millivolts
   pin PORT BIT 0|1      an input pin; PORT is a letter
+  log LIST              write any of ata,video,dma,i2c,mmio to standard error; "log off" stops
+  recent N              the last N program counters of the main processor
+  break A,B             log arrivals at program counters; "break off" stops
   state                 frame number, backlight and time
 """
 
@@ -83,6 +86,15 @@ func drive(_ firmware: FirmwareImage, _ path: String, _ configuration: Machine.C
         case "battery": machine.i2c.batteryMillivolts = Int(number(1, 4050))
         case "pin" where w.count == 4: machine.gpio.setInput(port: Int(w[1].utf8.first! & 31) - 1, bit: 1 << UInt32(number(2, 0)), high: w[3] == "1")
         case "state": answer = "ok frame \(machine.video.frameCount) backlight \(machine.gpio.backlight) seconds \(Double(machine.microseconds) / 1e6) asleep \(machine.isAsleep(0)) reset \(machine.wheel.resetRequested)"
+        case "log" where w.count > 1:
+            let l = w[1].split(separator: ","), t = machine.trace
+            t.log = l == ["off"] ? nil : { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }
+            t.logATA = l.contains("ata"); t.logVideo = l.contains("video"); t.logDMA = l.contains("dma"); t.logI2C = l.contains("i2c"); t.logMMIO = l.contains("mmio")
+        case "recent":
+            let n = Int(number(1, 100))
+            machine.trace.recentLimit = n; run(0.02); machine.trace.recentLimit = 0
+            answer = "ok " + machine.trace.recent[0].suffix(n).map(h).joined(separator: " ")
+        case "break" where w.count > 1: machine.trace.breakpoints = w[1] == "off" ? [] : Set(w[1].split(separator: ",").map { hex($0) })
         case "quit": return
         default: answer = "error unknown command"
         }
