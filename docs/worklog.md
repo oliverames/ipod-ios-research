@@ -4,6 +4,7 @@ Newest first. "Seen" means seen on the emulated screen or in the app.
 
 ## 2026-12-26
 
+- Version 0.2.0 is out, built from `e627428` with `VERSION=0.2.0 BUILD=2 scripts/release.sh` and notarized. The released copy, started with an empty library, downloaded Apple's software, created a 5.5G and reached the language screen. Not checked: opening it on another Mac.
 - The unit tests ran for the first time, on GitHub's Linux machines. They found that the wheel kept turning for up to seven positions after a held arrow key was let go. It now stops at once.
 - Album covers that are not in the song files are found in the album's folder, the Music library or the Music app. In a library of 1,650 songs with no covers in the files, 1,603 now have one, and covers were seen in Now Playing. Songs are not copied again and the original files did not change. Each song is looked up once, so later syncs do not wait for the Music library. An image in the album's folder has not been tried with a real album.
 - The iPod window shows the whole iPod, in white or black, with a wheel that can be clicked, held and turned. Hide Wheel leaves a larger screen, and File > Take Screenshot saves a sharp picture. Tested with timed mouse events: a full turn is 96 positions each way, holds work on all five buttons, and hiding the wheel is smooth and stays centered. The wheel clicks on both models, 5 clicks per quarter turn. Black, white and the Classic message were seen in the app. Not yet checked: full screen, Reduce Transparency, Increase Contrast.

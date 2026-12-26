@@ -6,7 +6,9 @@ It supports the fifth-generation iPod of 2005 (5G) and the enhanced model of 200
 
 ## Use it
 
-Needs macOS 27 and Xcode's command line tools.
+[Download the latest version](https://github.com/oliverames/ipod-ios-research/releases/latest), open the disk image and drag iPod Simulator to Applications. It needs macOS 27.
+
+To build it yourself, with Xcode installed:
 
 ```sh
 scripts/build-app.sh
