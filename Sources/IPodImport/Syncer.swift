@@ -162,6 +162,7 @@ public final class Syncer {
         p = Progress(phase: .covers, total: bare.count, freeBytes: storage.volume.freeBytes)
         report(p)
         let covers = Covers()
+        defer { covers.summarize() }
         for t in bare {
             if cancelled() { result.cancelled = true; return }
             try autoreleasepool {
