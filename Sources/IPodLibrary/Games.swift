@@ -2,7 +2,7 @@ import Foundation
 
 /// A click wheel game as iTunes stored it: a folder named after its number,
 /// with a signed manifest and one executable for each kind of iPod.
-public struct Game: Identifiable, Equatable, Codable {
+public struct Game: Identifiable, Equatable, Codable, Sendable {
     public let id: String, name: String, version: String
     public var bytes = 0
     /// The store's licence belongs to one account, and the iPod needs a key for it from iTunes.

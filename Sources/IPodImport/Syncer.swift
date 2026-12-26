@@ -6,83 +6,150 @@ import ImageIO
 import IPodCore
 import IPodLibrary
 
-/// Copies music from the Mac onto an iPod disk. Originals are only ever read.
-public final class Importer {
-    public struct Progress { public var done = 0, total = 0, added = 0, current = "", freeBytes = 0 }
-    public struct Skipped { public let file: URL, reason: String }
-
-    private let storage: IPodStorage
-    public private(set) var skipped: [Skipped] = []
-    public private(set) var converted = 0
-    public init(_ storage: IPodStorage) { self.storage = storage }
-
-    static let kinds: Set<String> = ["m4a", "m4b", "mp3", "aac", "wav", "aif", "aiff", "flac", "caf", "m4p"]
-
-    public static func files(in urls: [URL]) -> [URL] {
-        var out: [URL] = []
-        for u in urls {
-            if (try? u.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory != true { out.append(u); continue }
-            let walk = FileManager.default.enumerator(at: u, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles, .skipsPackageDescendants])
-            var found: [URL] = []
-            while let f = walk?.nextObject() as? URL { if kinds.contains(f.pathExtension.lowercased()) { found.append(f) } }
-            out += found.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+/// Brings an iPod's disk in line with folders on the Mac. The folders are only ever read.
+public final class Syncer {
+    public struct Progress: Equatable, Sendable {
+        public enum Phase: Sendable { case looking, music, games, finishing }
+        public var phase = Phase.looking, done = 0, total = 0, current = "", freeBytes = 0
+    }
+    public struct Skipped: Codable, Equatable, Hashable, Sendable {
+        public let path: String, reason: String
+        public var name: String { (path as NSString).lastPathComponent }
+    }
+    public struct Outcome: Sendable {
+        public var songs = 0, added = 0, removed = 0, converted = 0, games: [Game] = [], freeBytes = 0, skipped: [Skipped] = [], cancelled = false
+    }
+    public enum Failure: LocalizedError {
+        case unreadable(String)
+        public var errorDescription: String? {
+            switch self { case .unreadable(let name): "The folder \u{201C}\(name)\u{201D} cannot be read. Nothing on the iPod was changed." }
         }
-        return out
     }
 
-    /// Reads and checks several files at a time, and writes them in order.
-    public func run(_ files: [URL], report: @escaping (Progress) -> Void, cancelled: @escaping () -> Bool = { false }) async throws {
-        var p = Progress(total: files.count, freeBytes: storage.volume.freeBytes)
-        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("iPodSim-import-" + UUID().uuidString)
+    private let storage: IPodStorage
+    public init(_ storage: IPodStorage) { self.storage = storage }
+
+    static let playable: Set<String> = ["m4a", "m4b", "mp3", "aac", "wav", "aif", "aiff", "flac", "caf"]
+    static let other: Set<String> = ["m4p", "wma", "ogg", "opus", "ape", "dsf"]
+
+    private struct Found: Sendable { let url: URL, source: String }
+
+    /// A file counts as the same one while its place, size and date stay the same.
+    private static func look(_ folder: URL) throws -> [Found] {
+        // A missing folder must not read as an empty one, which would clear the iPod.
+        guard (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) != nil else { throw Failure.unreadable(folder.lastPathComponent) }
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+        let walk = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles, .skipsPackageDescendants])
+        var out: [Found] = []
+        while let f = walk?.nextObject() as? URL {
+            guard playable.union(other).contains(f.pathExtension.lowercased()), let v = try? f.resourceValues(forKeys: keys) else { continue }
+            out.append(Found(url: f, source: "\(f.path)|\(v.fileSize ?? 0)|\(Int(v.contentModificationDate?.timeIntervalSince1970 ?? 0))"))
+        }
+        return out.sorted { $0.url.path.localizedStandardCompare($1.url.path) == .orderedAscending }
+    }
+
+    /// `music` or `games` left out means that part stays as it is.
+    public func run(music: [URL]?, games: [URL]?, limit: Int? = nil, cancelled: @escaping @Sendable () -> Bool = { false },
+                    report: @escaping @Sendable (Progress) -> Void) async throws -> Outcome {
+        var result = Outcome(), p = Progress(freeBytes: storage.volume.freeBytes)
+        report(p)
+        let found = try music?.flatMap(Self.look).prefix(limit ?? .max)
+        for g in games ?? [] where (try? FileManager.default.contentsOfDirectory(atPath: g.path)) == nil { throw Failure.unreadable(g.lastPathComponent) }
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("iPodSim-sync-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: scratch) }
-        let width = 8
-        for from in stride(from: 0, to: files.count, by: width) {
-            let part = Array(files[from..<min(files.count, from + width)])
-            let ready = await withTaskGroup(of: (Int, Result<Prepared, Reason>).self) { group in
-                for (i, f) in part.enumerated() { group.addTask { (i, await Self.prepare(f, scratch)) } }
-                var r = [Result<Prepared, Reason>?](repeating: nil, count: part.count)
-                for await (i, x) in group { r[i] = x }
-                return r.compactMap { $0 }
-            }
-            for (f, r) in zip(part, ready) {
-                if cancelled() { try storage.save(); return }
-                p.current = f.lastPathComponent
-                switch r {
-                case .failure(let why): skipped.append(Skipped(file: f, reason: why.text))
-                case .success(let s):
-                    defer { if s.file != f { try? FileManager.default.removeItem(at: s.file) } }
-                    if storage.contains(source: s.track.source) { skipped.append(Skipped(file: f, reason: "Already on the iPod")); break }
-                    // Leave room for the databases and what the iPod writes itself.
-                    guard storage.volume.freeBytes > s.track.bytes + 200_000_000 || s.track.bytes < 50_000_000 && storage.volume.freeBytes > s.track.bytes + 20_000_000 else {
-                        try storage.save()
-                        throw StorageError.full
-                    }
-                    try storage.add(s.track, from: s.file, cover: s.cover)
-                    if s.converted { converted += 1 }
-                    p.added += 1
+
+        if let music, let found {
+            let wanted = Set(found.map(\.source))
+            let gone = Set(storage.tracks.filter { !wanted.contains($0.source) }.map(\.id))
+            try storage.remove(gone)
+            result.removed = gone.count
+            let have = Set(storage.tracks.map(\.source))
+            var songs = Set(storage.tracks.map(Self.identity))
+            let new = found.filter { !have.contains($0.source) }
+            p.phase = .music; p.total = new.count
+            report(p)
+            let width = max(4, ProcessInfo.processInfo.activeProcessorCount)
+            adding: for from in stride(from: 0, to: new.count, by: width) {
+                if cancelled() { result.cancelled = true; break }
+                let part = Array(new[from..<min(new.count, from + width)])
+                let ready = await withTaskGroup(of: (Int, Result<Prepared, Reason>).self) { group in
+                    for (i, f) in part.enumerated() { group.addTask { (i, await Self.prepare(f, scratch)) } }
+                    var r = [Result<Prepared, Reason>?](repeating: nil, count: part.count)
+                    for await (i, x) in group { r[i] = x }
+                    return r.compactMap { $0 }
                 }
+                for (f, r) in zip(part, ready) {
+                    if cancelled() { result.cancelled = true; break adding }
+                    p.current = f.url.deletingPathExtension().lastPathComponent
+                    func skip(_ why: String) { result.skipped.append(Skipped(path: f.url.path, reason: why)) }
+                    switch r {
+                    case .failure(let why): skip(why.text)
+                    case .success(let s):
+                        defer { if s.file != f.url { try? FileManager.default.removeItem(at: s.file) } }
+                        // Leave room for the databases and what the iPod writes itself.
+                        if songs.contains(Self.identity(s.track)) { skip("The same song is already on the iPod") }
+                        else if storage.volume.freeBytes < s.track.bytes + min(200_000_000, storage.volume.totalBytes / 50) { skip("The iPod is full") }
+                        else {
+                            try storage.add(s.track, from: s.file, cover: s.cover)
+                            songs.insert(Self.identity(s.track))
+                            if s.converted { result.converted += 1 }
+                            result.added += 1
+                        }
+                    }
+                    p.done += 1
+                    p.freeBytes = storage.volume.freeBytes
+                    report(p)
+                }
+            }
+            if found.isEmpty, let first = music.first { result.skipped.append(Skipped(path: first.path, reason: "No music in this folder")) }
+        }
+
+        if let games, !result.cancelled {
+            let found = games.flatMap(Game.find), have = Set(storage.gamesOnIPod()), usable = found.filter(\.runsOnVideo)
+            p = Progress(phase: .games, total: found.count, freeBytes: storage.volume.freeBytes)
+            for id in have.subtracting(usable.map(\.id)) { try storage.removeGame(id) }
+            for g in found {
+                if cancelled() { result.cancelled = true; break }
+                p.current = g.name
+                report(p)
+                func skip(_ why: String) { result.skipped.append(Skipped(path: g.folder!.path, reason: why)) }
+                if !g.runsOnVideo { skip("Not made for this iPod") }
+                else if have.contains(g.id) { result.games.append(g) }
+                else if storage.volume.freeBytes < g.bytes + 50_000_000 { skip("The iPod is full") }
+                else { try storage.add(g); result.games.append(g) }
                 p.done += 1
                 p.freeBytes = storage.volume.freeBytes
                 report(p)
             }
         }
+        p.phase = .finishing
+        report(p)
         try storage.save()
+        result.songs = storage.tracks.count
+        result.freeBytes = storage.volume.freeBytes
+        return result
+    }
+
+    private static func identity(_ t: Track) -> String {
+        [t.title, t.artist, t.album, "\(t.disc)", "\(t.number)", "\((t.milliseconds + 1000) / 2000)"].joined(separator: "|").lowercased()
     }
 
     struct Reason: Error { let text: String }
     private struct Prepared: @unchecked Sendable { let track: Track, file: URL, converted: Bool, cover: (key: String, pictures: [Data])? }
 
-    private static func prepare(_ file: URL, _ scratch: URL) async -> Result<Prepared, Reason> {
+    private static func prepare(_ found: Found, _ scratch: URL) async -> Result<Prepared, Reason> {
+        let file = found.url
         do {
             if file.pathExtension.lowercased() == "m4p" { throw Reason(text: "Protected by the store it came from") }
+            if other.contains(file.pathExtension.lowercased()) { throw Reason(text: "This format is not supported") }
             let asset = AVURLAsset(url: file)
             guard let audio = try await asset.loadTracks(withMediaType: .audio).first else { throw Reason(text: "No audio in the file") }
             if try await asset.load(.hasProtectedContent) { throw Reason(text: "Protected by the store it came from") }
             guard let d = try await audio.load(.formatDescriptions).first, let format = CMAudioFormatDescriptionGetStreamBasicDescription(d)?.pointee else {
                 throw Reason(text: "Unknown audio format")
             }
-            guard decodes(asset, audio) else { throw Reason(text: "The audio cannot be read. It may be protected or damaged") }
+            guard await decodes(asset, audio) else { throw Reason(text: "The audio cannot be read. It may be protected or damaged") }
 
             var t = Track()
             t.title = file.deletingPathExtension().lastPathComponent
@@ -112,11 +179,7 @@ public final class Importer {
             t.milliseconds = Int(seconds * 1000)
             t.sampleRate = min(48000, Int(format.mSampleRate))
             t.bitrate = seconds > 0 ? Int((Double(t.bytes) * 8 / seconds / 1000).rounded()) : 0
-            let head = try FileHandle(forReadingFrom: file)
-            defer { try? head.close() }
-            var hash = SHA256()
-            while let piece = try head.read(upToCount: 1 << 20), !piece.isEmpty { hash.update(data: piece) }
-            t.source = hex(hash.finalize())
+            t.source = found.source
             var cover: (String, [Data])?
             if let picture, let image = decode(picture) { cover = (hex(SHA256.hash(data: picture)), Thumbnails.covers.map { pixels(image, $0, fill: false) }) }
             return .success(Prepared(track: t, file: source, converted: !playable, cover: cover))
@@ -125,7 +188,14 @@ public final class Importer {
     private static func hex<D: Sequence>(_ d: D) -> String where D.Element == UInt8 { d.map { String(format: "%02x", $0) }.joined() }
 
     /// Decodes the first few seconds, which fails for protected or broken audio.
-    private static func decodes(_ asset: AVAsset, _ track: AVAssetTrack) -> Bool {
+    /// The reader blocks its thread and needs others to finish, so it stays off Swift's shared threads.
+    private static func decodes(_ asset: AVAsset, _ track: AVAssetTrack) async -> Bool {
+        nonisolated(unsafe) let a = asset, t = track
+        return await withCheckedContinuation { c in reading.async { c.resume(returning: decodesNow(a, t)) } }
+    }
+    private static let reading = DispatchQueue(label: "Reading audio", attributes: .concurrent)
+
+    private static func decodesNow(_ asset: AVAsset, _ track: AVAssetTrack) -> Bool {
         guard let reader = try? AVAssetReader(asset: asset) else { return false }
         reader.timeRange = CMTimeRange(start: .zero, duration: CMTime(seconds: 5, preferredTimescale: 600))
         let out = AVAssetReaderTrackOutput(track: track, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM])

@@ -21,8 +21,6 @@ public final class IPodStorage {
         merge()
     }
 
-    public func contains(source: String) -> Bool { contents.tracks.contains { $0.source == source } }
-
     /// Adds a song. `covers` holds its picture in each cover format, or nothing.
     public func add(_ track: Track, from file: URL, cover: (key: String, pictures: [Data])?) throws {
         var t = track
@@ -39,6 +37,12 @@ public final class IPodStorage {
         }
         contents.next += 1
         contents.tracks.append(t)
+    }
+
+    public func remove(_ ids: Set<Int>) throws {
+        for t in contents.tracks where ids.contains(t.id) { try volume.remove(t.file) }
+        contents.tracks.removeAll { ids.contains($0.id) }
+        for i in contents.playlists.indices { contents.playlists[i].tracks.removeAll { ids.contains($0) } }
     }
 
     public func removeAll() throws {
@@ -74,6 +78,9 @@ public final class IPodStorage {
         for f in game.files { try volume.copy(from: f.url, to: Self.games + "/" + game.id + "/" + f.path) }
         volume.flush()
     }
+
+    public func gamesOnIPod() -> [String] { ((try? volume.list(Self.games)) ?? []).filter(\.isDirectory).map(\.name) }
+    public func removeGame(_ id: String) throws { try volume.remove(Self.games + "/" + id); volume.flush() }
 
     /// Replaces the photo library. Each photo holds its pictures in the order of `Thumbnails.photos`.
     public func setPhotos(_ albums: [(name: String, photos: [[Data]])]) throws {
