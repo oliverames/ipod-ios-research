@@ -2,7 +2,7 @@
 # Builds "iPod Simulator.app" into .build, signed for this Mac only.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-swift build -c release --product iPodSimulator
+swift build ${JOBS:+-j "$JOBS"} -c release --product iPodSimulator
 bin="$(swift build -c release --show-bin-path)/iPodSimulator"
 app="$PWD/.build/iPod Simulator.app"
 rm -rf "$app"

@@ -51,10 +51,10 @@ public enum Thumbnails {
         for (n, a) in albums.enumerated() {
             var name = Record("mhod", header: 24)
             name.put(12, 1)
-            let units = Array(a.name.utf8)
+            let units = a.name.utf16.flatMap { [UInt8(truncatingIfNeeded: $0), UInt8($0 >> 8)] } // the iPod refuses UTF-8 here
             let pad = (4 - units.count % 4) % 4
             name.put(15, pad, 1)
-            name.append(number: units.count); name.append(number: 1); name.append(number: 0)
+            name.append(number: units.count); name.append(number: 2); name.append(number: 0)
             name.append(units + [UInt8](repeating: 0, count: pad))
             var r = Record("mhba", header: 148)
             r.put(12, 1); r.put(16, a.images.count); r.put(20, n + 1); r.put(30, n == 0 ? 1 : 2, 1)
