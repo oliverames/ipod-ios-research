@@ -2,6 +2,7 @@ import AVFoundation
 import CoreGraphics
 import Foundation
 import ImageIO
+import OSLog
 import IPodCore
 import IPodLibrary
 
@@ -123,7 +124,7 @@ public final class Syncer {
                     report(p)
                 }
             }
-            if !result.cancelled { try findCovers(&p, &result, cancelled, report) }
+            if !result.cancelled { try await findCovers(&p, &result, cancelled, report) }
             if found.isEmpty, let first = music.first { result.skipped.append(Skipped(path: first.path, reason: "No music in this folder")) }
         }
 
@@ -156,30 +157,44 @@ public final class Syncer {
     }
 
     /// Looks for the covers of songs that have none, on every sync, because one may have been added since.
-    private func findCovers(_ p: inout Progress, _ result: inout Outcome, _ cancelled: () -> Bool, _ report: (Progress) -> Void) throws {
+    private func findCovers(_ p: inout Progress, _ result: inout Outcome, _ cancelled: () -> Bool, _ report: (Progress) -> Void) async throws {
         let bare = storage.tracks.filter { $0.artwork == nil }
         guard !bare.isEmpty else { return }
         p = Progress(phase: .covers, total: bare.count, freeBytes: storage.volume.freeBytes)
         report(p)
         let covers = Covers()
-        defer { covers.summarize() }
+        var ask: [String: Track] = [:]
         for t in bare {
             if cancelled() { result.cancelled = true; return }
             try autoreleasepool {
                 // The source is the file's path, size and date.
                 let path = t.source.split(separator: "|", omittingEmptySubsequences: false).dropLast(2).joined(separator: "|")
-                guard !path.isEmpty, let picture = covers.picture(for: URL(fileURLWithPath: path)) else { return }
-                let key = Covers.key(picture)
-                if !storage.hasCover(key) {
-                    guard let image = Self.decode(picture) else { return }
-                    storage.addCover(key, Thumbnails.covers.map { Self.pixels(image, $0, fill: false) })
-                }
-                storage.setCover(key, of: t.id)
-                result.changed = true
+                guard !path.isEmpty else { return }
+                let file = URL(fileURLWithPath: path)
+                if let picture = covers.picture(for: file), set(picture, of: t) { result.changed = true } else if let id = covers.musicID(for: file) { ask[id] = t; return }
+                p.done += 1
             }
-            p.done += 1
             report(p)
         }
+        covers.summarize()
+        // Music is opened only when there is a song it was not asked about before.
+        guard ask.values.contains(where: { !storage.askedForCover.contains($0.source) }) else { return }
+        var given = 0
+        let answered = try await Covers.askMusic(ask.keys.sorted(), cancelled: cancelled, found: { id, picture in
+            if let t = ask[id], set(picture, of: t) { given += 1 }
+        }, step: { p.done += $0; report(p) })
+        if cancelled() { result.cancelled = true } else { storage.askedForCover = Set(ask.values.map(\.source)) }
+        result.changed = true
+        Covers.log.info("The Music app \(answered ? "answered" : "refused"): \(given) of \(ask.count) covers")
+    }
+    private func set(_ picture: Data, of t: Track) -> Bool {
+        let key = Covers.key(picture)
+        if !storage.hasCover(key) {
+            guard let image = Self.decode(picture) else { return false }
+            storage.addCover(key, Thumbnails.covers.map { Self.pixels(image, $0, fill: false) })
+        }
+        storage.setCover(key, of: t.id)
+        return true
     }
 
     /// Adds one file, with details that its tags cannot give.

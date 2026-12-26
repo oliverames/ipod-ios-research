@@ -5,6 +5,7 @@ import IPodCore
 public final class IPodStorage {
     private struct Contents: Codable {
         var name = "iPod", tracks: [Track] = [], playlists: [Playlist] = [], covers: [String: Int] = [:], next = 1
+        var askedForCover: Set<String>? // absent on iPods made before this was kept
     }
     public let volume: FATVolume
     private var contents = Contents()
@@ -36,6 +37,8 @@ public final class IPodStorage {
         contents.tracks.append(t)
     }
 
+    /// The songs whose cover the Music app was asked for.
+    public var askedForCover: Set<String> { get { contents.askedForCover ?? [] } set { contents.askedForCover = newValue } }
     public func hasCover(_ key: String) -> Bool { contents.covers[key] != nil }
     /// Takes a picture in each cover format.
     public func addCover(_ key: String, _ pictures: [Data]) {
