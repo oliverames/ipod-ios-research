@@ -27,16 +27,10 @@ public enum Thumbnails {
             r.put(12, formats.count); r.put(16, i.id); r.put(20, i.key)
             r.put(40, macTime(i.date)); r.put(44, macTime(i.date)); r.put(48, formats.reduce(0) { $0 + $1.bytes })
             for f in formats {
-                var name = Record("mhod", header: 24)
-                name.put(12, 3)
-                let units = Array("\(folder):F\(f.id)_1.ithmb".utf16)
-                name.append(number: units.count * 2); name.append(number: 2); name.append(number: 0)
-                for u in units { name.append(number: Int(u), 2) }
-                if units.count % 2 != 0 { name.append(number: 0, 2) }
                 var picture = Record("mhni", header: 76)
                 picture.put(12, 1); picture.put(16, f.id); picture.put(20, i.position * f.bytes); picture.put(24, f.bytes)
                 picture.put(32, f.height, 2); picture.put(34, f.width, 2)
-                picture.append(name.closed())
+                picture.append(text(3, "\(folder):F\(f.id)_1.ithmb"))
                 var holder = Record("mhod", header: 24)
                 holder.put(12, 2)
                 holder.append(picture.closed())
@@ -49,16 +43,9 @@ public enum Thumbnails {
         list = Record("mhla", header: 92)
         list.put(8, albums.count)
         for (n, a) in albums.enumerated() {
-            var name = Record("mhod", header: 24)
-            name.put(12, 1)
-            let units = a.name.utf16.flatMap { [UInt8(truncatingIfNeeded: $0), UInt8($0 >> 8)] } // the iPod refuses UTF-8 here
-            let pad = (4 - units.count % 4) % 4
-            name.put(15, pad, 1)
-            name.append(number: units.count); name.append(number: 2); name.append(number: 0)
-            name.append(units + [UInt8](repeating: 0, count: pad))
             var r = Record("mhba", header: 148)
             r.put(12, 1); r.put(16, a.images.count); r.put(20, n + 1); r.put(30, n == 0 ? 1 : 2, 1)
-            r.append(name.closed())
+            r.append(text(1, a.name))
             for i in a.images { var m = Record("mhia", header: 40); m.put(16, i); r.append(m.closed()) }
             list.append(r.closed())
         }
@@ -69,6 +56,15 @@ public enum Thumbnails {
         for f in formats { var r = Record("mhif", header: 124); r.put(16, f.id); r.put(20, f.bytes); list.append(r.closed()) }
         db.append(section(3, list))
         return Data(db.closed())
+    }
+    /// A name. The iPod takes only UTF-16 here, and loses its place unless byte 15 counts the padding.
+    private static func text(_ type: Int, _ s: String) -> [UInt8] {
+        let units = s.utf16.flatMap { [UInt8(truncatingIfNeeded: $0), UInt8($0 >> 8)] }, pad = (4 - units.count % 4) % 4
+        var r = Record("mhod", header: 24)
+        r.put(12, type, 2); r.put(15, pad, 1)
+        r.append(number: units.count); r.append(number: 2); r.append(number: 0)
+        r.append(units + [UInt8](repeating: 0, count: pad))
+        return r.closed()
     }
     private static func section(_ type: Int, _ body: Record) -> [UInt8] {
         var s = Record("mhsd", header: 96)
