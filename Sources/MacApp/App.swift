@@ -15,7 +15,7 @@ struct IPodSimulatorApp: App {
             if let id, let r = store[id] { IPodWindow(id: id, last: r).environment(store) } else { Gone() }
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(IPodWindow.content(2))
+        .defaultSize(Layout(.whole, 1).window)
         .windowResizability(.contentMinSize)
         .restorationBehavior(.disabled)
         .commandsRemoved()
@@ -26,6 +26,14 @@ struct IPodSimulatorApp: App {
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
         .commandsRemoved()
+
+        Window("iPod classic", id: "classic") { ClassicWindow() }
+            .windowStyle(.hiddenTitleBar)
+            .defaultSize(Layout(.whole, 1).window)
+            .windowResizability(.contentMinSize)
+            .restorationBehavior(.disabled)
+            .defaultLaunchBehavior(.suppressed)
+            .commandsRemoved()
 
         Window("Controls", id: "controls") { ControlsView() }
             .windowResizability(.contentSize)
@@ -115,6 +123,9 @@ struct MainCommands: Commands {
                 Button(title) { session?.resize(k) }.keyboardShortcut(KeyEquivalent(Character("\(k)"))).disabled(session == nil)
             }
             Divider()
+            Button(wheel ? "Hide Wheel" : "Show Wheel", systemImage: wheel ? "rectangle" : "ipod") { session?.showWheel(!wheel) }
+                .keyboardShortcut("w", modifiers: [.command, .control]).disabled(session == nil)
+            Divider()
         }
         CommandGroup(replacing: .help) {
             Button("iPod Controls", systemImage: Control.of(.controls).symbol) { openWindow(id: "controls") }
@@ -122,6 +133,7 @@ struct MainCommands: Commands {
             Button("Show Introduction", systemImage: "hand.point.up.left") { Hints.shared.introducing = session?.id }.disabled(session == nil)
         }
     }
+    private var wheel: Bool { session.flatMap { store[$0.id]?.body } != .large }
     private var soundOn: Bool { session.flatMap { store[$0.id]?.sound } ?? true }
     private var canSync: Bool { chosen.flatMap { store[$0] }.map { !($0.music.isEmpty && $0.games.isEmpty) && store.syncs[$0.id]?.isRunning != true } ?? false }
 }

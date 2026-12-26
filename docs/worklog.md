@@ -4,7 +4,7 @@ Newest first. "Seen" means seen on the emulated screen or in the app.
 
 ## 2026-12-26
 
-- The iPod has its own clear window with floating glass controls that hide when idle, and File > Take Screenshot saves a sharp picture of its screen. Seen in the app. Not yet checked: full screen, Reduce Transparency, Increase Contrast.
+- The iPod window shows the whole iPod, in white or black, with a wheel that can be clicked, held and turned. Hide Wheel leaves a larger screen, and File > Take Screenshot saves a sharp picture. Tested with timed mouse events: a full turn is 96 positions each way, holds work on all five buttons, and hiding the wheel is smooth and stays centered. Not yet checked: click sound, black finish and the Classic window in the running app, full screen, Reduce Transparency, Increase Contrast.
 - Movies play on the 5.5G, with the iPod's own overlay on top. The iPod reads the file and hands over packets; the Mac decodes them. Copy-protected movies are left alone. With H.264, sound, pausing, seeking and picking up after a suspend work. With MPEG-4, only picture and sound have been checked.
 - Slideshows play on the 5.5G. Slides change with a plain cut, without Apple's transitions.
 - The iPod classic cannot run from Apple's download alone, because its software is encrypted with a key inside the chip.

@@ -14,7 +14,8 @@ struct Assistant: View {
     }
     @State private var step = Step.model
     @State private var record = IPodRecord(name: "iPod", model: .video5_5G, capacity: 30)
-    @State private var named = false
+    @State private var suggested = ""
+    @Environment(\.openWindow) private var openWindow
     @State private var download: Download?
     @State private var problem: String?
 
@@ -43,7 +44,7 @@ struct Assistant: View {
             }.padding(20)
         }
         .frame(width: 620, height: 500)
-        .onAppear { if !named { record.name = store.freeName("iPod"); named = true } }
+        .onAppear { nameIt() }
         .interactiveDismissDisabled(step != .model)
     }
 
@@ -54,8 +55,14 @@ struct Assistant: View {
         default: true
         }
     }
+    /// Suggests a name until the person chooses one.
+    private func nameIt() {
+        guard record.name == suggested || suggested.isEmpty else { return }
+        suggested = store.freeName("iPod " + record.model.rawValue); record.name = suggested
+    }
     private func next() {
         problem = nil
+        if step == .model { nameIt() }
         if let n = Step(rawValue: step.rawValue + 1) {
             if step == .model { if download?.model != record.model { download?.cancel(); download = Download(record.model, store.shelf) }
                 if !record.model.capacities.contains(record.capacity) { record.capacity = record.model.capacities[0] } }
@@ -92,6 +99,15 @@ struct Assistant: View {
                 }
                 .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
             }
+            HStack(spacing: 16) {
+                Image(systemName: "ipod").font(.system(size: 26, weight: .light)).foregroundStyle(.tertiary).frame(width: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("iPod classic").font(.headline)
+                    Text("Can\u{2019}t run yet").font(.callout)
+                }.foregroundStyle(.secondary)
+                Spacer()
+                Button("Why?") { openWindow(id: "classic") }
+            }.padding(.horizontal, 16).padding(.vertical, 6)
             Text("Each iPod runs Apple\u{2019}s original software. The next step gets it from Apple.").font(.callout).foregroundStyle(.secondary).padding(.top, 4)
         }.padding(.horizontal, 28)
     }

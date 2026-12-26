@@ -41,7 +41,10 @@ private struct General: View {
             }
             Section("Storage") { StorageBar(r: r) }
             Section("Display and sound") {
-                Picker("Finish", selection: Binding(get: { r.finish ?? .glass }, set: { r.finish = $0 })) { ForEach(Finish.allCases, id: \.self) { Text($0.title).tag($0) } }
+                Toggle("Show the wheel", isOn: Binding(get: { r.body == .whole }, set: { on in
+                    if let s = store.sessions[r.id], s.screen.window != nil { s.showWheel(on) } else { r.shape = on ? .whole : .large }
+                }))
+                Picker("Finish", selection: Binding(get: { r.finish ?? .white }, set: { r.finish = $0 })) { ForEach(Finish.allCases, id: \.self) { Text($0.title).tag($0) } }
                 Picker("Screen size", selection: Binding(get: { r.scale }, set: { k in r.scale = k; store.sessions[r.id]?.resize(k) })) {
                     Text("Actual").tag(1); Text("Double").tag(2); Text("Triple").tag(3)
                 }

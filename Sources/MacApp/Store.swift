@@ -32,7 +32,7 @@ struct IPodRecord: Codable, Identifiable, Equatable {
     var syncsByItself = false, sync: Sync?
     var usedBytes = 0, totalBytes = 0
     var scale = 2, volume = 1.0, sound = true
-    var finish: Finish?
+    var shape: BodyShape?, finish: Finish?
     var swipes = true, scrollSpeed = 1.0, reversed = false
 }
 
@@ -153,7 +153,7 @@ final class Store {
     func duplicate(_ id: UUID) {
         guard var r = self[id], !isBusy(id) else { return }
         let from = folder(id)
-        r.id = UUID(); r.name = freeName(r.name + " copy"); r.created = Date(); r.lastUsed = nil
+        r.id = UUID(); r.name = freeName(r.name.replacing(#/ \d+$/#, with: "")); r.created = Date(); r.lastUsed = nil
         // A second device, so it gets a serial number of its own and starts from off.
         r.identity = .random()
         let to = place(r.name)

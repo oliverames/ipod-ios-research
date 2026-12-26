@@ -116,6 +116,9 @@ public struct WheelInput {
         turn(notches > 0 ? -rows * Double(Self.row) : rows * Double(Self.row))
     }
 
+    /// A thumb on the wheel itself. A full turn is 96 positions, clockwise when positive.
+    public mutating func turn(by positions: Double) { turn(positions) }
+
     /// Fingers came back to the trackpad, which stops a coast at once.
     public mutating func catchWheel() { pending = 0 }
 

@@ -16,6 +16,8 @@ final class Session {
     private(set) var picture: NSImage?
     /// The screenshot just taken, while its note is up.
     var shot: Shot?
+    /// The measurements to show while the wheel comes or goes.
+    var changing: Layout?
     @ObservationIgnored weak var pointer: Pointer?
     @ObservationIgnored let emulator = Emulator()
     @ObservationIgnored let screen = ScreenView(frame: .zero)
@@ -143,6 +145,11 @@ final class Session {
         guard controllable else { return }
         emulator.input { i, _ in i.scroll(notches: notches) }
         Hints.shared.used(.scrollDown, id)
+    }
+    /// Wheel positions, as a thumb on the wheel would turn it.
+    func turn(_ positions: Double) {
+        guard controllable else { return }
+        emulator.input { i, _ in i.turn(by: positions) }
     }
     func scroll(dx: Double, dy: Double, phase: WheelInput.ScrollPhase?) {
         guard controllable else { return }

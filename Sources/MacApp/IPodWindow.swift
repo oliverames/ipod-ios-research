@@ -9,32 +9,16 @@ struct IPodWindow: View {
     @State private var fullScreen = false
     @State private var pointer = Pointer()
 
-    /// The clear space around the iPod, where the controls float.
-    static let sides: CGFloat = 28, above: CGFloat = 46, below: CGFloat = 112
-    /// The front of the iPod for a screen drawn at `k` times its size.
-    static func front(_ k: CGFloat) -> CGSize {
-        let edge = 2 * (14 + 4 * k + ScreenView.bezelWidth)
-        return CGSize(width: ScreenView.native.width * k + edge, height: ScreenView.native.height * k + edge)
-    }
-    static func content(_ scale: CGFloat) -> CGSize {
-        let f = front(scale)
-        return CGSize(width: f.width + 2 * sides, height: f.height + above + below)
-    }
-    /// The largest screen that fits a window of this size.
-    static func scale(for size: CGSize) -> CGFloat {
-        let fixed = 2 * (14 + ScreenView.bezelWidth)
-        return max(0.5, min((size.width - 2 * sides - fixed) / (ScreenView.native.width + 8), (size.height - above - below - fixed) / (ScreenView.native.height + 8)))
-    }
-
     var body: some View {
         let s = store.session(id), r = store[id] ?? last
         // They stay for as long as there is something to do with them.
-        let shown = pointer.awake || s.power != .on || s.paused || NSWorkspace.shared.isVoiceOverEnabled
+        let shown = pointer.awake || s.power != .on || s.paused || NSWorkspace.shared.isVoiceOverEnabled || NSApp.isFullKeyboardAccessEnabled
+        let least = Layout(r.body, Session.smallest(r.body)).window
         GeometryReader { g in
-            if fullScreen { wide(s, r, shown) } else { floating(s, r, shown, Self.scale(for: g.size)) }
+            if fullScreen { wide(s, r, shown) } else { floating(s, r, shown, s.changing ?? Layout(r.body, fitting: g.size)) }
         }
         .ignoresSafeArea()
-        .frame(minWidth: Self.content(1).width, minHeight: Self.content(1).height)
+        .frame(minWidth: least.width, minHeight: least.height)
         .background { PointerWatch(pointer: pointer) }
         .animation(still ? .easeOut(duration: 0.2) : .smooth(duration: 0.35), value: shown)
         .navigationTitle(r.name)
@@ -43,34 +27,34 @@ struct IPodWindow: View {
         .focusedSceneValue(\.session, s)
         .focusedSceneValue(\.chosen, id)
         .sheet(isPresented: Binding(get: { hints.introducing == id }, set: { if !$0 { hints.finishIntroduction() } })) { Introduction() }
-        .onAppear { s.pointer = pointer; s.start(); DispatchQueue.main.async { s.resize(r.scale, animate: false); s.showFrame(shown) } }
+        .onAppear { s.pointer = pointer; s.start(); DispatchQueue.main.async { s.showFrame(shown) } }
         .onDisappear { s.suspend() }
         .onChange(of: shown) { s.showFrame(shown) }
+        .onChange(of: fullScreen) { pointer.fullScreen = fullScreen }
         .onChange(of: s.power) { if s.power == .on { pointer.stir(for: 4); firstTips(r) } }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { if $0.object as? NSWindow === s.screen.window { fullScreen = true } }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { if $0.object as? NSWindow === s.screen.window { fullScreen = false; s.resize(r.scale, animate: false) } }
     }
 
-    private func floating(_ s: Session, _ r: IPodRecord, _ shown: Bool, _ k: CGFloat) -> some View {
-        let front = Self.front(k)
+    private func floating(_ s: Session, _ r: IPodRecord, _ shown: Bool, _ l: Layout) -> some View {
+        let paint = r.paint
         return VStack(spacing: 0) {
-            HStack {
-                if shown { NamePlate(name: r.name, status: s.statusText).transition(.opacity) }
-                Spacer(minLength: 0)
-            }.frame(height: Self.above, alignment: .top)
-            IPodFront(finish: r.finish ?? .glass, scale: k) {
+            TitleBar(name: r.name, status: s.power == .on && !s.paused && !s.hold ? nil : s.statusText)
+                .opacity(shown ? 1 : 0).allowsHitTesting(shown).accessibilityHidden(!shown)
+                .frame(width: l.body.width, height: Layout.plate).padding(.top, Layout.top).padding(.bottom, Layout.gap)
+            IPodFront(layout: l, paint: paint, press: { s.perform($0, down: $1) }, turn: { s.turn($0) }) {
                 ScreenHost(session: s).overlay { Notice(session: s, id: id) }
-                    .frame(width: ScreenView.native.width * k + 2 * ScreenView.bezelWidth, height: ScreenView.native.height * k + 2 * ScreenView.bezelWidth)
             }
-            .frame(width: front.width, height: front.height)
-            .overlay { Corners(session: s) }
+            .overlay { Corners(session: s, shape: r.body) }
             VStack(spacing: 10) {
-                if shown { ControlBar(session: s, id: id, r: r, axis: .horizontal) }
-                Message(session: s, id: id)
+                // On the whole iPod, the wheel already plays, pauses and skips.
+                ZStack { if shown { ControlBar(session: s, id: id, r: r, axis: .horizontal, playback: l.shape == .large, narrow: l.shape == .large && l.body.width < 420) } }.frame(height: Layout.bar)
+                Message(session: s, id: id).frame(minHeight: Layout.message, alignment: .top)
             }
-            .padding(.top, 14)
+            .padding(.top, Layout.gap + (paint == nil ? 0 : 4))
             .frame(maxHeight: .infinity, alignment: .top)
         }
+        .frame(width: l.window.width, height: l.window.height)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -79,7 +63,7 @@ struct IPodWindow: View {
         ZStack {
             Color.black
             ScreenHost(session: s).overlay { Notice(session: s, id: id) }
-            HStack { Spacer(); if shown { ControlBar(session: s, id: id, r: r, axis: .vertical) } }.padding(16)
+            HStack { Spacer(); if shown { ControlBar(session: s, id: id, r: r, axis: .vertical, playback: true) } }.padding(16)
             VStack { Spacer(); Message(session: s, id: id) }.padding(24)
         }
         .environment(\.colorScheme, .dark)
@@ -95,6 +79,8 @@ struct IPodWindow: View {
 }
 
 extension IPodRecord {
+    var body: BodyShape { shape ?? .whole }
+    var paint: Paint? { switch finish ?? .white { case .glass: nil; case .white: .white; case .black: .black } }
     var contentText: String {
         let songs = sync?.songs ?? 0, games = sync?.games.count ?? 0
         if songs == 0 && games == 0 { return "No music" }
@@ -149,22 +135,52 @@ private struct Notice: View {
 }
 
 extension Session {
+    /// The smallest body worth using.
+    static func smallest(_ shape: BodyShape) -> CGFloat { shape == .whole ? 0.75 : 1 }
+
+    /// Shows the screen at `k` times its size, or as large as this display allows.
     func resize(_ k: Int, animate: Bool = true) {
         Store.shared.edit(id) { $0.scale = k }
-        guard let w = screen.window, !w.styleMask.contains(.fullScreen) else { return }
-        let size = IPodWindow.content(CGFloat(k))
-        var f = NSRect(origin: NSPoint(x: w.frame.midX - size.width / 2, y: w.frame.maxY - size.height), size: size)
-        if let room = w.screen?.visibleFrame {
-            f.origin.x = max(room.minX, min(f.origin.x, room.maxX - f.width)); f.origin.y = max(room.minY, min(f.origin.y, room.maxY - f.height))
+        guard let w = screen.window, !w.styleMask.contains(.fullScreen), let shape = Store.shared[id]?.body else { return }
+        w.setFrame(Self.frame(layout(shape, k, w).window, in: w), display: true, animate: animate && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+    private func layout(_ shape: BodyShape, _ k: Int, _ w: NSWindow) -> Layout {
+        let fit = w.screen.map { Layout(shape, fitting: $0.visibleFrame.size).k } ?? 3
+        return Layout(shape, max(Self.smallest(shape), min(CGFloat(k), fit)))
+    }
+    /// Around the window's center, but on the display.
+    private static func frame(_ size: CGSize, in w: NSWindow) -> NSRect {
+        var f = NSRect(x: w.frame.midX - size.width / 2, y: w.frame.midY - size.height / 2, width: size.width, height: size.height)
+        if let room = w.screen?.visibleFrame { f.origin.x = max(room.minX, min(f.origin.x, room.maxX - f.width)); f.origin.y = max(room.minY, min(f.origin.y, room.maxY - f.height)) }
+        return f
+    }
+
+    /// Without its wheel the iPod is only its screen, which grows into the room.
+    func showWheel(_ on: Bool) {
+        let shape: BodyShape = on ? .whole : .large
+        guard changing == nil, let r = Store.shared[id], r.body != shape else { return }
+        guard let w = screen.window, !w.styleMask.contains(.fullScreen) else { Store.shared.edit(id) { $0.shape = shape }; return }
+        let from = Layout(r.body, fitting: w.frame.size), to = layout(shape, r.scale, w), end = Self.frame(to.window, in: w)
+        // The clear window holds both sizes while the iPod inside it changes from one to the other.
+        let both = CGSize(width: max(w.frame.width, to.window.width), height: max(w.frame.height, to.window.height))
+        changing = from
+        Store.shared.edit(id) { $0.shape = shape }
+        w.setFrame(NSRect(x: w.frame.midX - both.width / 2, y: w.frame.midY - both.height / 2, width: both.width, height: both.height), display: false)
+        // Settle into the larger window before it is drawn, so that the iPod does not jump.
+        w.contentView?.layoutSubtreeIfNeeded()
+        w.displayIfNeeded()
+        DispatchQueue.main.async {
+            withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .smooth(duration: 0.45)) { self.changing = to } completion: {
+                w.setFrame(end, display: true, animate: abs(end.midX - w.frame.midX) + abs(end.midY - w.frame.midY) > 1)
+                self.changing = nil
+            }
         }
-        w.setFrame(f, display: true, animate: animate && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 
     /// The window itself is clear, so that only the iPod and its controls are seen.
     func dress(_ w: NSWindow) {
-        w.isOpaque = false; w.backgroundColor = .clear; w.hasShadow = false
-        w.titlebarAppearsTransparent = true; w.titleVisibility = .hidden
-        w.isMovableByWindowBackground = false
+        w.clear()
+        if let r = Store.shared[id] { DispatchQueue.main.async { self.resize(r.scale, animate: false) } }
     }
     /// The close, minimize and full screen buttons come and go with the controls.
     func showFrame(_ on: Bool) {
@@ -217,5 +233,46 @@ enum Screenshots {
         while FileManager.default.fileExists(atPath: url.path) { url = folder.appendingPathComponent("\(base) \(n).png"); n += 1 }
         try png.write(to: url, options: .withoutOverwriting)
         return url
+    }
+}
+
+extension NSWindow {
+    func clear() {
+        isOpaque = false; backgroundColor = .clear; hasShadow = false
+        titlebarAppearsTransparent = true; titleVisibility = .hidden
+        isMovableByWindowBackground = false
+    }
+}
+
+/// The iPod classic, which cannot start yet and says so.
+struct ClassicWindow: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        GeometryReader { g in
+            VStack(spacing: 0) {
+                TitleBar(name: "iPod classic", status: nil).frame(width: Layout(.whole, fitting: g.size).body.width, height: Layout.plate).padding(.top, Layout.top).padding(.bottom, Layout.gap)
+                IPodFront(layout: Layout(.whole, fitting: g.size), paint: .silver) {
+                    VStack(spacing: 12) {
+                        Text("The classic can\u{2019}t start yet").font(.system(size: 22, weight: .semibold))
+                        Text("Apple\u{2019}s download needs a key that only a real iPod classic has. The 2005 and 2006 iPods work today.")
+                            .font(.system(size: 16)).foregroundStyle(.white.opacity(0.85)).fixedSize(horizontal: false, vertical: true)
+                        Button("Set Up One of Those\u{2026}") { Hub.shared.wantsNew = true; openWindow(id: "library") }.controlSize(.large)
+                    }
+                    .multilineTextAlignment(.center)
+                    .padding(18).frame(maxWidth: .infinity, maxHeight: .infinity).environment(\.colorScheme, .dark)
+                    .background(.black, in: .rect(cornerRadius: 8))
+                }
+                Spacer(minLength: 0)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .ignoresSafeArea()
+        .frame(minWidth: Layout(.whole, 0.9).window.width, minHeight: Layout(.whole, 0.9).window.height)
+        .containerBackground(.clear, for: .window)
+        .background { WindowSetup() }
+    }
+    private struct WindowSetup: NSViewRepresentable {
+        final class V: NSView { override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); window?.clear() } }
+        func makeNSView(context: Context) -> V { V() }
+        func updateNSView(_ v: V, context: Context) {}
     }
 }

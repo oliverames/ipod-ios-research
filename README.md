@@ -23,7 +23,7 @@ The assistant downloads the iPod software from Apple, creates an iPod and copies
 | Play/Pause | Space |
 | Previous, Next | Left, Right |
 
-Hold a key to hold the button. The controls float over the iPod's window and hide while you use it; move the pointer to bring them back. Command-S saves a picture of the iPod's screen.
+Hold a key to hold the button. You can also click and drag on the iPod's own wheel. View > Hide Wheel leaves a larger screen and brings up playback buttons. The title bar and controls hide while you use the iPod; move the pointer to bring them back. Command-S saves a picture of the iPod's screen.
 
 ## What works
 
