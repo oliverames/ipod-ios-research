@@ -27,3 +27,8 @@ DerivedData/
 .DS_Store
 .idea/
 .vscode/
+
+# Swift build products
+.build/
+*.app/
+*.xcodeproj/
