@@ -40,17 +40,19 @@ final class Covers {
     private static let script = """
     on run argv
         set place to item 1 of argv
-        tell application "Music"
-            repeat with i from 2 to count of argv
-                set name1 to item i of argv
-                try
-                    set d to raw data of artwork 1 of (first file track of library playlist 1 whose persistent ID is name1)
-                    my keep(d, place & "/" & name1)
-                on error m number n
-                    if n is -1743 or n is -600 or n is -609 then error m number n
-                end try
-            end repeat
-        end tell
+        with timeout of 600 seconds -- long enough for someone to answer the Mac's question
+            tell application "Music"
+                repeat with i from 2 to count of argv
+                    set name1 to item i of argv
+                    try
+                        set d to raw data of artwork 1 of (first file track of library playlist 1 whose persistent ID is name1)
+                        my keep(d, place & "/" & name1)
+                    on error m number n
+                        if n is in {-1743, -1712, -600, -609} then error m number n -- refused, no answer, or closed
+                    end try
+                end repeat
+            end tell
+        end timeout
     end run
     on keep(d, p)
         set f to open for access (POSIX file p) with write permission
