@@ -101,7 +101,7 @@ public final class I2C {
         clockOffset += days * 86400 + n[2] * 3600 + n[1] * 60 + n[0] - seconds
     }
 
-    private static func bcd(_ v: Int) -> UInt8 { UInt8(v / 10 << 4 | v % 10) }
+    private static func bcd(_ v: Int) -> UInt8 { UInt8((v / 10) << 4 | v % 10) }
 
     static func days(_ y: Int, _ m: Int, _ d: Int) -> Int {
         let y = m <= 2 ? y - 1 : y, era = y / 400, yoe = y - era * 400

@@ -10,6 +10,7 @@ let usage = """
 usage:
   ipodsim info <firmware>
   ipodsim create-disk <firmware> <disk image> [5G|5.5G]
+  ipodsim drive <firmware> <disk image> [5G|5.5G]   take commands from another program
   ipodsim run <firmware> <disk image> [options]
     --seconds N          emulated time to run (default 10)
     --wall N             stop after N seconds of real time (default 120)
@@ -48,6 +49,13 @@ guard args.count >= 3 else { die(usage) }
 if verb == "create-disk" {
     do { try DiskImage.create(path: args[2], firmware: firmware.data, blockSize: (args.count > 3 ? Model(rawValue: args[3]) : nil)?.sectorSize ?? 2048) } catch { die("\(error)") }
     print("created \(args[2])")
+    exit(0)
+}
+if verb == "drive" {
+    print(driveHelp)
+    var c = Machine.Configuration()
+    if args.count > 3, let m = Model(rawValue: args[3]) { c.identity.modelNumber = m.modelNumber; c.identity.hardwareVersion = m.hardwareVersion }
+    do { try drive(firmware, args[2], c) } catch { die("\(error)") }
     exit(0)
 }
 guard verb == "run" else { die(usage) }

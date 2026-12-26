@@ -155,12 +155,22 @@ public final class Syncer {
         return result
     }
 
+    /// Adds one file, with details that its tags cannot give.
+    public func add(_ file: URL, _ details: (inout Track) -> Void) async throws {
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("iPodSim-add-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        var s = try await Self.prepare(Found(url: file, source: file.path), scratch).get()
+        details(&s.track)
+        try storage.add(s.track, from: s.file, cover: s.cover)
+    }
+
     private static func identity(_ t: Track) -> String {
         [t.title, t.artist, t.album, "\(t.disc)", "\(t.number)", "\((t.milliseconds + 1000) / 2000)"].joined(separator: "|").lowercased()
     }
 
-    struct Reason: Error { let text: String }
-    private struct Prepared: @unchecked Sendable { let track: Track, file: URL, converted: Bool, cover: (key: String, pictures: [Data])? }
+    struct Reason: LocalizedError { let text: String; var errorDescription: String? { text } }
+    private struct Prepared: @unchecked Sendable { var track: Track; let file: URL, converted: Bool, cover: (key: String, pictures: [Data])? }
 
     private static func prepare(_ found: Found, _ scratch: URL) async -> Result<Prepared, Reason> {
         let file = found.url
@@ -184,7 +194,7 @@ public final class Syncer {
             var source = file
             let ext = file.pathExtension.lowercased()
             let playable = format.mSampleRate <= 48000 && format.mChannelsPerFrame <= 2
-                && (format.mFormatID == kAudioFormatMPEG4AAC && ["m4a", "m4b"].contains(ext) || format.mFormatID == kAudioFormatMPEGLayer3 && ext == "mp3"
+                && (format.mFormatID == kAudioFormatMPEG4AAC && ["m4a", "m4b", "m4v"].contains(ext) || format.mFormatID == kAudioFormatMPEGLayer3 && ext == "mp3"
                     || format.mFormatID == kAudioFormatAppleLossless && ext == "m4a" && format.mFormatFlags != kAppleLosslessFormatFlag_24BitSourceData)
             if !playable {
                 source = scratch.appendingPathComponent(UUID().uuidString + ".m4a")

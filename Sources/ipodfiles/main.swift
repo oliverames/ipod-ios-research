@@ -7,6 +7,10 @@ setvbuf(stdout, nil, _IOLBF, 0)
 let usage = """
 usage:
   ipodfiles sync <disk image> [--music <folder>]... [--games <folder>]... [--limit N]
+  ipodfiles add <disk image> <file> [field=value]...  add one file; fields are kind (song, podcast, audiobook, movie,
+                                                      musicvideo, show), title, artist, album, genre, show, season,
+                                                      episode, summary, rating and lyrics
+  ipodfiles playlist <disk image> <name> <title>...   make a playlist
   ipodfiles photos <disk image> <folder>...           replace the photos, one album per folder
   ipodfiles list <disk image> [path]                  show files on the iPod
   ipodfiles get <disk image> <path> <file>            copy a file off the iPod
@@ -38,6 +42,35 @@ do {
         }
         print("songs \(r.songs), added \(r.added), removed \(r.removed), converted \(r.converted), games \(r.games.count), \(r.freeBytes / 1_000_000) MB free, \(Int(Date().timeIntervalSince(start))) s")
         for (why, n) in Dictionary(grouping: r.skipped, by: \.reason).mapValues(\.count).sorted(by: { $0.value > $1.value }) { print("  skipped \(n): \(why)") }
+    case "add" where a.count >= 3:
+        let storage = try IPodStorage(disk)
+        try await Syncer(storage).add(URL(fileURLWithPath: a[2])) { t in
+            for f in a.dropFirst(3) {
+                let p = f.split(separator: "=", maxSplits: 1).map(String.init)
+                guard p.count == 2 else { die(usage) }
+                switch p[0] {
+                case "kind": t.media = ["podcast": .podcast, "audiobook": .audiobook, "movie": .video, "musicvideo": .musicVideo, "show": .show][p[1]] ?? .song
+                case "title": t.title = p[1]
+                case "artist": t.artist = p[1]
+                case "album": t.album = p[1]
+                case "genre": t.genre = p[1]
+                case "show": t.show = p[1]
+                case "summary": t.summary = p[1]
+                case "season": t.season = Int(p[1])
+                case "episode": t.episode = Int(p[1])
+                case "rating": t.rating = (Int(p[1]) ?? 0) * 20
+                case "lyrics": t.hasLyrics = p[1] == "yes"
+                default: die(usage)
+                }
+            }
+            if [.video, .musicVideo, .show].contains(t.media) { t.kind = "MPEG-4 video file" }
+        }
+        try storage.save()
+    case "playlist" where a.count >= 4:
+        let storage = try IPodStorage(disk)
+        storage.playlists.removeAll { $0.name == a[2] }
+        storage.playlists.append(Playlist(name: a[2], tracks: a.dropFirst(3).compactMap { n in storage.tracks.first { $0.title == n }?.id }))
+        try storage.save()
     case "photos":
         let storage = try IPodStorage(disk)
         try storage.setPhotos(urls().map { folder in

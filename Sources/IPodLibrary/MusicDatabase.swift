@@ -11,6 +11,7 @@ public struct Track: Codable, Equatable {
     public var compilation = false, hasLyrics = false
     public var rating = 0, plays = 0, lastPlayed = 0
     public var media = Media.song
+    public var show: String?, summary: String?, season: Int?, episode: Int? // podcasts and television
     public var added = Date()
     public var artwork: Int? // position of its picture in the thumbnail files
     public var source = "" // digest of the original, so that it is not imported twice
@@ -34,9 +35,11 @@ enum MusicDatabase {
         db.append(section(1, list))
         for type in [3, 2] { // the same playlists, once in the podcast-aware form
             var list = Record("mhlp", header: 92)
-            list.put(8, playlists.count + 1)
+            let podcasts = tracks.filter { $0.media == .podcast }
+            list.put(8, playlists.count + (podcasts.isEmpty ? 1 : 2))
             list.append(playlist(Playlist(name: name, tracks: tracks.map(\.id)), master: tracks, 1))
             for (i, p) in playlists.enumerated() { list.append(playlist(p, master: nil, i + 2)) }
+            if !podcasts.isEmpty { list.append(podcastList(podcasts, grouped: type == 3, playlists.count + 2)) }
             db.append(section(type, list))
         }
         return Data(db.closed())
@@ -61,7 +64,8 @@ enum MusicDatabase {
 
     private static func track(_ t: Track) -> [UInt8] {
         let strings = [text(1, t.title), text(2, ":" + t.file.replacingOccurrences(of: "/", with: ":")), text(3, t.album), text(4, t.artist),
-                       text(5, t.genre), text(6, t.kind), text(12, t.composer), text(22, t.albumArtist)].compactMap { $0 }
+                       text(5, t.genre), text(6, t.kind), text(12, t.composer), text(22, t.albumArtist),
+                       text(14, t.summary ?? ""), text(19, t.media == .show ? t.show ?? "" : "")].compactMap { $0 }
         let ext = (t.file.split(separator: ".").last.map(String.init) ?? "").uppercased()
         let mp3 = ext == "MP3"
         var r = Record("mhit", header: 328)
@@ -79,7 +83,7 @@ enum MusicDatabase {
         r.put(165, long ? 1 : 0, 1); r.put(166, long ? 1 : 0, 1); r.put(167, t.media == .podcast ? 1 : 0, 1)
         r.put(168, t.key); r.put(176, t.hasLyrics ? 1 : 0, 1)
         r.put(177, [.video, .musicVideo, .show].contains(t.media) ? 1 : 0, 1); r.put(178, t.plays == 0 && t.media == .podcast ? 2 : 1, 1)
-        r.put(208, t.media.rawValue)
+        r.put(208, t.media.rawValue); r.put(212, t.season ?? 0); r.put(216, t.episode ?? 0)
         for s in strings { r.append(s) }
         return r.closed()
     }
@@ -100,6 +104,33 @@ enum MusicDatabase {
             item.append(order.closed())
             r.append(item.closed())
         }
+        return r.closed()
+    }
+
+    /// The Podcasts menu reads its own list, with one heading for each show.
+    private static func podcastList(_ tracks: [Track], grouped: Bool, _ id: Int) -> [UInt8] {
+        var items: [[UInt8]] = [], next = 1
+        func item(_ track: Int, group: Bool, _ own: Int, _ parent: Int, _ child: [UInt8]) {
+            var r = Record("mhip", header: 76)
+            r.put(12, 1); r.put(16, group ? 256 : 0); r.put(20, own); r.put(24, track); r.put(28, macTime(Date())); r.put(32, parent)
+            r.append(child)
+            items.append(r.closed())
+        }
+        func order(_ n: Int) -> [UInt8] {
+            var r = Record("mhod", header: 24)
+            r.put(12, 100)
+            for v in [n, 0, 0, 0, 0] { r.append(number: v) }
+            return r.closed()
+        }
+        for (show, list) in Dictionary(grouping: tracks, by: \.album).sorted(by: { sortKey($0.key) < sortKey($1.key) }) {
+            let group = next
+            if grouped { item(0, group: true, group, 0, text(1, show)!); next += 1 }
+            for t in list { item(t.id, group: false, next, grouped ? group : 0, order(next)); next += 1 }
+        }
+        var r = Record("mhyp", header: 108)
+        r.put(12, 2); r.put(16, items.count); r.put(24, macTime(Date())); r.put(28, UInt64(id)); r.put(40, 1, 2); r.put(42, 1, 2); r.put(44, 24)
+        r.append(text(1, "Podcasts")!); r.append(layout(items.count))
+        for i in items { r.append(i) }
         return r.closed()
     }
 
