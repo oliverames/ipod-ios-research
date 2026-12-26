@@ -2,7 +2,7 @@
 
 A Mac app, written in Swift, that runs Apple's own iPod software. It emulates the hardware of the iPod Video, and the menus, clock, player and built-in games on screen are Apple's firmware running unmodified. Nothing here recreates the interface.
 
-It supports the fifth-generation iPod of 2005 (5G) and the enhanced model of 2006 (5.5G), both with software 1.3.
+It supports the fifth-generation iPod of 2005 (5G) and the enhanced model of 2006 (5.5G), both with software 1.3. The iPod classic is [not possible yet](docs/open-questions.md).
 
 ## Use it
 
@@ -23,11 +23,11 @@ The assistant downloads the iPod software from Apple, creates an iPod and copies
 | Play/Pause | Space |
 | Previous, Next | Left, Right |
 
-Hold a key to hold the button.
+Hold a key to hold the button. The controls float over the iPod's window and hide while you use it; move the pointer to bring them back. Command-S saves a picture of the iPod's screen.
 
 ## What works
 
-Music (MP3, AAC, Apple Lossless), artwork, playlists, podcasts, audiobooks, photos, contacts, calendars, notes, settings, suspend and resume. Purchased games are listed, but the firmware refuses to open them. The [worklog](docs/worklog.md) has the details and known gaps.
+Music (MP3, AAC, Apple Lossless), artwork, playlists, podcasts, audiobooks, photos and slideshows, contacts, calendars, notes, settings, suspend and resume. Purchased games are listed, but the firmware refuses to open them. The [worklog](docs/worklog.md) has the details and known gaps.
 
 ## Layout
 
