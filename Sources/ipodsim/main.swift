@@ -9,11 +9,12 @@ func h(_ v: UInt32) -> String { String(v, radix: 16) }
 let usage = """
 usage:
   ipodsim info <firmware>
-  ipodsim create-disk <firmware> <disk image>
+  ipodsim create-disk <firmware> <disk image> [5G|5.5G]
   ipodsim run <firmware> <disk image> [options]
     --seconds N          emulated time to run (default 10)
     --wall N             stop after N seconds of real time (default 120)
     --mips N             instructions per microsecond for each core (default 40)
+    --model 5G|5.5G      which iPod to be (default 5.5G)
     --memory 32|64       megabytes of SDRAM
     --shot T:FILE        write the screen to a PNG at T seconds; repeatable
     --at T:EVENT         input at T seconds; repeatable. EVENT is menu, play,
@@ -45,7 +46,7 @@ if verb == "info" {
 }
 guard args.count >= 3 else { die(usage) }
 if verb == "create-disk" {
-    do { try DiskImage.create(path: args[2], firmware: firmware.data) } catch { die("\(error)") }
+    do { try DiskImage.create(path: args[2], firmware: firmware.data, blockSize: (args.count > 3 ? Model(rawValue: args[3]) : nil)?.sectorSize ?? 2048) } catch { die("\(error)") }
     print("created \(args[2])")
     exit(0)
 }
@@ -70,6 +71,9 @@ while i < args.count {
     case "--wall": wall = Double(v) ?? wall
     case "--mips": config.ticksPerMicrosecond = UInt64(v) ?? 40
     case "--memory": config.memoryMegabytes = Int(v) ?? 32
+    case "--model":
+        guard let m = Model(rawValue: v) else { die("unknown model \(v)") }
+        config.identity.modelNumber = m.modelNumber; config.identity.hardwareVersion = m.hardwareVersion
     case "--fiq-mask": config.fiqMask = hex(v)
     case "--shot": shots.append(timed())
     case "--at": inputs.append(timed())

@@ -6,11 +6,16 @@ public final class DiskImage: BlockStorage {
     public let physicalSectorSize: Int
     private let descriptor: Int32
 
-    public init(path: String, physicalSectorSize: Int = 2048) throws {
-        descriptor = open(path, O_RDWR)
-        guard descriptor >= 0 else { throw FirmwareError.unreadable(path) }
-        sectorCount = Int(lseek(descriptor, 0, SEEK_END)) / 512
-        self.physicalSectorSize = physicalSectorSize
+    public init(path: String) throws {
+        let fd = open(path, O_RDWR)
+        descriptor = fd
+        guard fd >= 0 else { throw FirmwareError.unreadable(path) }
+        sectorCount = Int(lseek(fd, 0, SEEK_END)) / 512
+        // The partition table counts in the disk's own sectors, so only the
+        // right size leads to the volume.
+        func half(_ at: Int) -> Int { var b: [UInt8] = [0, 0]; _ = pread(fd, &b, 2, off_t(at)); return Int(b[0]) | Int(b[1]) << 8 }
+        let start = half(470) | half(472) << 16
+        physicalSectorSize = [512, 2048].first { half(start * $0 + 510) == 0xAA55 && half(start * $0 + 11) == $0 } ?? 2048
     }
     deinit { close(descriptor) }
 
@@ -22,9 +27,9 @@ public final class DiskImage: BlockStorage {
         _ = pwrite(descriptor, buffer, count * 512, off_t(sector) * 512)
     }
 
-    /// Writes a new image laid out like a Windows-formatted 5.5G: an MBR, the
+    /// Writes a new image laid out as Windows formats an iPod: an MBR, the
     /// firmware partition at block 63, then an empty FAT32 volume. All
-    /// addresses in the MBR and the volume count 2048-byte blocks.
+    /// addresses in the MBR and the volume count blocks of `blockSize`.
     public static func create(path: String, firmware: Data, bytes: Int = 30_020_272_128, blockSize: Int = 2048) throws {
         let blocks = bytes / blockSize
         let firmwareStart = 63
