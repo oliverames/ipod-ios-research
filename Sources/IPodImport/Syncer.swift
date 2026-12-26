@@ -156,13 +156,14 @@ public final class Syncer {
         return result
     }
 
-    /// Looks for the covers of songs that have none, on every sync, because one may have been added since.
+    /// Looks for the covers of songs that have none. Images beside the songs are looked for on every sync. The Music library and app are slow to open,
+    /// so they are asked only when there is a song they were not asked about before, and then about all of them.
     private func findCovers(_ p: inout Progress, _ result: inout Outcome, _ cancelled: () -> Bool, _ report: (Progress) -> Void) async throws {
         let bare = storage.tracks.filter { $0.artwork == nil }
         guard !bare.isEmpty else { return }
         p = Progress(phase: .covers, total: bare.count, freeBytes: storage.volume.freeBytes)
         report(p)
-        let covers = Covers()
+        let covers = Covers(), searchesMusic = bare.contains { !storage.askedForCover.contains($0.source) }
         var ask: [String: Track] = [:]
         for t in bare {
             if cancelled() { result.cancelled = true; return }
@@ -171,21 +172,23 @@ public final class Syncer {
                 let path = t.source.split(separator: "|", omittingEmptySubsequences: false).dropLast(2).joined(separator: "|")
                 guard !path.isEmpty else { return }
                 let file = URL(fileURLWithPath: path)
-                if let picture = covers.picture(for: file), set(picture, of: t) { result.changed = true } else if let id = covers.musicID(for: file) { ask[id] = t; return }
+                if let picture = covers.pictureBeside(file) ?? (searchesMusic ? covers.pictureInLibrary(file) : nil), set(picture, of: t) { result.changed = true }
+                else if searchesMusic, let id = covers.musicID(for: file) { ask[id] = t; return }
                 p.done += 1
             }
             report(p)
         }
+        guard searchesMusic else { return }
         covers.summarize()
-        // Music is opened only when there is a song it was not asked about before.
-        guard ask.values.contains(where: { !storage.askedForCover.contains($0.source) }) else { return }
-        var given = 0
-        let answered = try await Covers.askMusic(ask.keys.sorted(), cancelled: cancelled, found: { id, picture in
-            if let t = ask[id], set(picture, of: t) { given += 1 }
-        }, step: { p.done += $0; report(p) })
-        if cancelled() { result.cancelled = true } else { storage.askedForCover = Set(ask.values.map(\.source)) }
         result.changed = true
-        Covers.log.info("The Music app \(answered ? "answered" : "refused"): \(given) of \(ask.count) covers")
+        if !ask.isEmpty {
+            var given = 0
+            let answered = try await Covers.askMusic(ask.keys.sorted(), cancelled: cancelled, found: { id, picture in
+                if let t = ask[id], set(picture, of: t) { given += 1 }
+            }, step: { p.done += $0; report(p) })
+            Covers.log.info("The Music app \(answered ? "answered" : "refused", privacy: .public): \(given) of \(ask.count) covers")
+        }
+        if cancelled() { result.cancelled = true } else { storage.askedForCover = Set(bare.map(\.source)) }
     }
     private func set(_ picture: Data, of t: Track) -> Bool {
         let key = Covers.key(picture)

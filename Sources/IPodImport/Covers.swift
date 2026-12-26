@@ -12,14 +12,17 @@ final class Covers {
     private var known = 0, marked = 0, held = 0, given = 0
     private var beside: [String: Data?] = [:]
 
-    /// An image in the album's folder comes first, then the cover the Mac's Music app keeps.
-    func picture(for file: URL) -> Data? {
+    /// An image in the album's folder.
+    func pictureBeside(_ file: URL) -> Data? {
         let folder = file.deletingLastPathComponent()
-        if let known = beside[folder.path] { if let known { return known } } else {
-            let image = Self.image(in: folder)
-            beside[folder.path] = .some(image)
-            if let image { return image }
-        }
+        if let known = beside[folder.path] { return known }
+        let image = Self.image(in: folder)
+        beside[folder.path] = .some(image)
+        return image
+    }
+
+    /// The cover the Mac's Music library gives out. Reading the library can take a while.
+    func pictureInLibrary(_ file: URL) -> Data? {
         if library == nil { library = Self.load() }
         guard let item = library?[Self.place(file)] else { return nil }
         known += 1

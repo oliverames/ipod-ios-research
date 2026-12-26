@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds "iPod Simulator.app" into .build, signed for this Mac only.
+# Builds "iPod Simulator.app" into .build, signed for this Mac only. VERSION and BUILD set the version numbers.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 swift build ${JOBS:+-j "$JOBS"} -c release --product iPodSimulator
@@ -7,10 +7,11 @@ bin="$(swift build -c release --show-bin-path)/iPodSimulator"
 app="$PWD/.build/iPod Simulator.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp LICENSE "$app/Contents/Resources/LICENSE"
 xcrun actool "$PWD/Resources/AppIcon.icon" --compile "$app/Contents/Resources" --platform macosx --minimum-deployment-target 27.0 \
     --app-icon AppIcon --output-partial-info-plist "$PWD/.build/icon.plist" >/dev/null
 cp "$bin" "$app/Contents/MacOS/iPodSimulator"
-cat > "$app/Contents/Info.plist" <<'PLIST'
+cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -21,8 +22,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleIconName</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>${VERSION:-0.1}</string>
+    <key>CFBundleVersion</key><string>${BUILD:-1}</string>
     <key>LSMinimumSystemVersion</key><string>27.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
@@ -47,5 +48,5 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 PLIST
 # A steady signature lets the Mac remember the folders it was allowed to open. Without one it asks after every build.
 identity=${SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk '/Apple Development/ {print $2; exit}')}
-codesign --force --sign "${identity:--}" "$app"
+codesign --force ${SIGN_FLAGS:-} --sign "${identity:--}" "$app"
 echo "$app"
