@@ -9,11 +9,13 @@ struct Assistant: View {
     var created: (UUID) -> Void
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
-    private enum Step: Int, CaseIterable { case model, software, details, folders
-        var title: String { ["Choose an iPod", "Get Apple\u{2019}s software", "Name and storage", "Music and games"][rawValue] }
+    private enum Step: Int, CaseIterable { case model, software, details, media, gamesSetup
+        var title: String { ["Choose an iPod", "Get Apple\u{2019}s software", "Name and storage", "Media", "Preserved games"][rawValue] }
     }
     @State private var step = Step.model
     @State private var record = IPodRecord(name: "iPod", model: .video5_5G, capacity: 30)
+    @State private var viewModel = PreservedGamesSetup()
+    @State private var picking = false
     @State private var suggested = ""
     @Environment(\.openWindow) private var openWindow
     @State private var download: Download?
@@ -31,7 +33,8 @@ struct Assistant: View {
                 case .model: models
                 case .software: SoftwareView(model: record.model, download: $download).padding(.horizontal, 28)
                 case .details: details
-                case .folders: folders
+                case .media: media
+                case .gamesSetup: gamesSetup
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             if let problem { Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout).padding(.horizontal, 28) }
@@ -40,7 +43,7 @@ struct Assistant: View {
                 Button("Cancel") { download?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
                 if step != .model { Button("Back") { step = Step(rawValue: step.rawValue - 1)! } }
-                Button(step == .folders ? "Create" : "Continue", action: next).keyboardShortcut(.defaultAction).disabled(!ready)
+                Button(step == .gamesSetup ? "Create" : "Continue", action: next).keyboardShortcut(.defaultAction).disabled(!ready)
             }.padding(20)
         }
         .frame(width: 620, height: 500)
@@ -69,6 +72,8 @@ struct Assistant: View {
             step = n
             return
         }
+        // On the gamesSetup step, copy any downloaded game folders to the record.
+        if step == .gamesSetup { record.games = viewModel.gamesFolders.compactMap { FolderReference($0) } }
         do {
             let id = try store.create(record)
             store.sync(id)
@@ -129,14 +134,31 @@ struct Assistant: View {
         return try? there.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
     }
 
-    private var folders: some View {
+    private var media: some View {
         Form {
             FolderSection(title: "Music", hint: "Songs are copied, and converted only when the iPod can\u{2019}t play the original.", kind: .music, folders: $record.music, capacity: record.capacity)
-            FolderSection(title: "Games", hint: "Click wheel games from iTunes. Games bought there need iTunes to authorize them before they start.", kind: .games, folders: $record.games, capacity: record.capacity)
-            Section {
-                Toggle("Sync when these folders change", isOn: $record.syncsByItself).disabled(record.music.isEmpty && record.games.isEmpty)
-            } footer: { Text("Your folders are only read, never changed. You can add them later in the iPod\u{2019}s settings.").font(.callout).foregroundStyle(.secondary) }
         }.formStyle(.grouped)
+    }
+
+    private var gamesSetup: some View {
+        Form {
+            Section {
+                if viewModel.isDownloading {
+                    ProgressView(value: viewModel.progress) { Text(viewModel.status).monospacedDigit() }
+                } else {
+                    Button("Download All Games") { viewModel.startDownload() }
+                        .buttonStyle(.borderedProminent)
+                }
+                Button("Manual Setup") { picking = true }
+                if let e = viewModel.errorMessage { Label(e, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red) }
+            } header: { Text("Preserved click wheel games") } footer: {
+                Text("The games are downloaded from the Clickwheel Games Preservation Project on GitHub.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+        }.formStyle(.grouped)
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.folder], allowsMultipleSelection: false) { r in
+            if let u = try? r.get().first { viewModel.manualSetup(at: u) }
+        }
     }
 }
 
