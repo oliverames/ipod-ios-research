@@ -4,15 +4,12 @@
 #   archive_dir  directory that holds iPod.Games.Files.7z,
 #                e.g. "/Users/oliverames/Library/CloudStorage/GoogleDrive-oliverames@gmail.com/My Drive/Clickwheel Games"
 #   target_dir   where to place the extracted game folders.
-#                Defaults to ./iPod.Games.Files.
 #
 # Produces:
-#   target_dir/iPod Games Files/All iPods/iPod_Control/Games_RO/<id>/   (all games)
-#   target_dir/iPod Games Files/iPod Videos (5G and 5.5G only)/iPod_Control/Games_RO/<id>/   (video-only games)
+#   target_dir/iPod Games Files/All iPods/iPod_Control/Games_RO   (all classic games)
+#   target_dir/iPod Games Files/iPod Videos (5G and 5.5G only)/iPod_Control/Games_RO   (video-only games)
 #
-# Then point the iPod Simulator's "Music and games" step at the extracted
-# iPod_Control/Games_RO folder (or its parent), sync, and copy IC-Info.sidb
-# with scripts/copy-ic-info.sh.
+# Total: 54 games (47 + 7).
 
 ARCHIVE_DIR="${1:-}"
 TARGET_DIR="${2:-./iPod.Games.Files}"
@@ -29,15 +26,16 @@ if [[ ! -f "$ARCHIVE" ]]; then
 fi
 
 mkdir -p "$TARGET_DIR"
+
 if command -v 7z >/dev/null 2>&1; then
-  7z x -o"$TARGET_DIR" -y "$ARCHIVE"
+  7z x -y -o"$TARGET_DIR" -mhe=off "$ARCHIVE"
 else
-  echo "7z not found on PATH. Install p7zip or extract manually with another 7z tool."
+  echo "7z not found on PATH. Install p7zip or extract manually."
   exit 1
 fi
 
 echo "Extracted iPod.Games.Files.7z to $TARGET_DIR"
 echo "Game folders:"
-ls -1 "$TARGET_DIR/iPod Games Files/All iPods/iPod_Control/Games_RO" 2>/dev/null | wc -l | tr -d ' '
-echo " Video-only game folders:"
-ls -1 "$TARGET_DIR/iPod Games Files/iPod Videos (5G and 5.5G only)/iPod_Control/Games_RO" 2>/dev/null | wc -l | tr -d ' '
+find "$TARGET_DIR" -type d -name "iPod_Control/Games_RO" | wc -l | tr -d ' '
+echo "Video-only game folders:"
+find "$TARGET_DIR" -type d -name "iPod_Control/Games_RO" -path "*Videos*" | wc -l | tr -d ' '

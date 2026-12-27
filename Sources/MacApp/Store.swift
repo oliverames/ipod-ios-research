@@ -265,6 +265,32 @@ final class Store {
         }
     }
     func syncAtLaunch() { for r in iPods where r.syncsByItself { sync(r.id) } }
+
+    /// Copies IC-Info.sidb from the Clickwheel Games archive onto this iPod's disk,
+    /// so that games bought from the iTunes Store open without iTunes authorizing them.
+    /// The keybag was written for an iPod whose identity matches a fresh simulator iPod
+    /// (serial SIM0000PV9K, GUID 0x000A_2700_0000_0001). If it came from a different
+    /// iPod, set this iPod's `identity` to match before copying.
+    func installPreservedKeybag(_ id: UUID, archiveDir: URL) async throws {
+        guard let r = self[id] else { throw CocoaError(.fileNoSuchFile) }
+        let ic = archiveDir.appendingPathComponent("IC-Info.sidb")
+        guard FileManager.default.fileExists(atPath: ic.path),
+              let d = try? Data(contentsOf: ic) else {
+            throw NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoSuchFileError,
+                          userInfo: [NSLocalizedDescriptionKey: "IC-Info.sidb not found in \(archiveDir.path)"])
+        }
+        let s = sessions[id]
+        var again = false
+        if let s, s.isOn || s.isSaving {
+            again = true
+            try await withCheckedThrowingContinuation { c in s.suspend { c.resume() } }
+        }
+        defer { if again { s?.start() } }
+        let disk = try DiskImage(path: disk(id).path)
+        let volume = try FATVolume(disk)
+        try volume.write("iPod_Control/iTunes/IC-Info.sidb", d)
+        volume.flush()
+    }
 }
 
 @MainActor @Observable
