@@ -3,6 +3,13 @@ import IPodCore
 import IPodImport
 import IPodLibrary
 
+/// Handles the setup step in the new-iPod assistant that installs the preserved
+/// clickwheel games, either by downloading them from the Clickwheel Games
+/// Preservation Project on GitHub or from an archive folder the user already has.
+///
+/// The keybag (`IC-Info.sidb`) is unique to one iPod identity. GitHub's release
+/// archive carries only the game files, so after a download the user still
+/// supplies the keybag through Manual Setup or Settings, Games.
 @MainActor @Observable
 final class PreservedGamesSetup {
     var isDownloading = false
@@ -23,147 +30,107 @@ final class PreservedGamesSetup {
         Task { await downloadAndInstall() }
     }
 
-    func showManualPicker() {
-        status = "Choose the archive folder in the file picker"
-    }
-
-    func manualSetup(at url: URL) {
-        let archive7z = url.appendingPathComponent("iPod.Games.Files.7z")
-        let icInfo = url.appendingPathComponent("IC-Info.sidb")
-
-        // Case 1: folder contains the archive (7z) to extract
-        if FileManager.default.fileExists(atPath: archive7z.path) {
-            startDownloadFromLocal(at: archive7z, icInfo: icInfo)
-            return
-        }
-
-        // Case 2: folder already contains extracted games and keybag
-        let allPods = url.appendingPathComponent("iPod Games Files/All iPods/iPod_Control/Games_RO")
-        let videoPods = url.appendingPathComponent("iPod Games Files/iPod Videos (5G and 5.5G only)/iPod_Control/Games_RO")
-        let icInfoInArchive = url.appendingPathComponent("IC-Info.sidb")
-
-        if FileManager.default.fileExists(atPath: allPods.path) &&
-           (FileManager.default.fileExists(atPath: icInfoInArchive.path) ||
-            FileManager.default.fileExists(atPath: icInfo.path)) {
-            // Use already-extracted folders
-            gamesFolders = [allPods]
-            if FileManager.default.fileExists(atPath: videoPods.path) { gamesFolders.append(videoPods) }
-            keybagURL = FileManager.default.fileExists(atPath: icInfoInArchive.path) ? icInfoInArchive : icInfo
-            isSetupComplete = true
-            status = "Complete"
-            isDownloading = false
-            return
-        }
-
-        // Case 3: folder is one of the Games_RO folders themselves
-        if url.lastPathComponent == "Games_RO" {
-            gamesFolders = [url]
-            keybagURL = nil
-            isSetupComplete = true
-            status = "Complete"
-            isDownloading = false
-            return
-        }
-
-        errorMessage = "Selected folder does not contain iPod.Games.Files.7z or extracted Games_RO folders"
-    }
-
-    private func startDownloadFromLocal(at archive7z: URL, icInfo: URL) {
-        Task { await downloadAndInstall(from: archive7z, icInfo: icInfo) }
-    }
-
-    private func downloadAndInstall(from archive7z: URL, icInfo: URL) async {
-        do {
-            isDownloading = true
-            status = "Extracting…"
-            errorMessage = nil
-            progress = 0.0
-
-            // Extract into a temp directory
-            let tempDir = FileManager.default.temporaryDirectory
-                .appendingPathComponent("ClickwheelGames-\(UUID().uuidString)")
-            try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-            let extractionDir = tempDir.appendingPathComponent("extracted")
-            try FileManager.default.createDirectory(at: extractionDir, withIntermediateDirectories: true)
-
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/7z")
-            proc.arguments = ["x", "-y", "-o\(extractionDir.path)", archive7z.path]
-            try proc.run(); proc.waitUntilExit()
-            guard proc.terminationStatus == 0 else { throw NSError(domain: "Extraction failed", code: 1) }
-
-            progress = 0.8
-            // Locate the two Games_RO folders and IC-Info.sidb
-            let allPodsDir = extractionDir.appendingPathComponent("iPod Games Files/All iPods/iPod_Control/Games_RO")
-            let videoDir = extractionDir.appendingPathComponent("iPod Videos (5G and 5.5G only)/iPod_Control/Games_RO")
-            guard FileManager.default.fileExists(atPath: allPodsDir.path),
-                  FileManager.default.fileExists(atPath: icInfo.path) else {
-                throw NSError(domain: "Missing game folders or keybag in the archive", code: 2)
-            }
-
-            keybagURL = icInfo
-            gamesFolders = [allPodsDir]
-            if FileManager.default.fileExists(atPath: videoDir.path) { gamesFolders.append(videoDir) }
-
-            progress = 1.0
-            isSetupComplete = true
-            status = "Complete"
-            isDownloading = false
-        } catch {
-            errorMessage = error.localizedDescription
-            isDownloading = false
-            status = "Ready"
-        }
-    }
-
     func cancel() {
         isDownloading = false
         status = "Ready"
         errorMessage = nil
     }
 
-    func downloadAndInstall() async {
+    /// Accepts an archive folder (one that holds `iPod.Games.Files.7z` and
+    /// `IC-Info.sidb`), an already-extracted folder, or a `Games_RO` folder.
+    func manualSetup(at url: URL) {
+        let archive7z = url.appendingPathComponent("iPod.Games.Files.7z")
+        if FileManager.default.fileExists(atPath: archive7z.path) {
+            Task { await extract(archive7z, keybagNear: url) }
+            return
+        }
+
+        let allPods = url.appendingPathComponent("iPod Games Files/All iPods/iPod_Control/Games_RO")
+        let videoPods = url.appendingPathComponent("iPod Games Files/iPod Videos (5G and 5.5G only)/iPod_Control/Games_RO")
+        let icInfo = url.appendingPathComponent("IC-Info.sidb")
+        if FileManager.default.fileExists(atPath: allPods.path) {
+            adopt(gamesAt: [allPods] + (FileManager.default.fileExists(atPath: videoPods.path) ? [videoPods] : []),
+                  keybag: FileManager.default.fileExists(atPath: icInfo.path) ? icInfo : nil)
+            return
+        }
+
+        if url.lastPathComponent == "Games_RO" {
+            adopt(gamesAt: [url], keybag: nil)
+            return
+        }
+
+        errorMessage = "That folder has neither iPod.Games.Files.7z nor extracted games in it."
+    }
+
+    // MARK: - Internals
+
+    /// Downloads the games archive from GitHub and extracts it. GitHub's
+    /// archive does not include `IC-Info.sidb`, so the keybag stays nil.
+    private func downloadAndInstall() async {
         do {
-            // 1. Download the archive
             status = "Downloading…"
             let (data, _) = try await URLSession.shared.data(from: releaseURL)
             progress = 0.5
-            // 2. Extract into a temp directory
-            status = "Extracting…"
             let tempDir = FileManager.default.temporaryDirectory
                 .appendingPathComponent("ClickwheelGames-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-            let zipPath = tempDir.appendingPathComponent("iPod.Games.Files.7z")
-            try data.write(to: zipPath)
-            let extractionDir = tempDir.appendingPathComponent("extracted")
-            try FileManager.default.createDirectory(at: extractionDir, withIntermediateDirectories: true)
-            // 3. Use 7z or unzip to extract the archive
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/7z")
-            proc.arguments = ["x", "-y", "-o\(extractionDir.path)", zipPath.path]
-            try proc.run(); proc.waitUntilExit()
-            guard proc.terminationStatus == 0 else { throw NSError(domain: "Extraction failed", code: 1) }
-            progress = 0.8
-            // 4. Locate the two Games_RO folders and IC-Info.sidb
-            let allPodsDir = extractionDir.appendingPathComponent("iPod Games Files/All iPods/iPod_Control/Games_RO")
-            let videoDir = extractionDir.appendingPathComponent("iPod Videos (5G and 5.5G only)/iPod_Control/Games_RO")
-            let icInfoPath = extractionDir.appendingPathComponent("IC-Info.sidb")
-            guard FileManager.default.fileExists(atPath: allPodsDir.path),
-                  FileManager.default.fileExists(atPath: icInfoPath.path) else {
-                throw NSError(domain: "Missing game folders or keybag in the archive", code: 2)
-            }
-            // 5. Save the folder references so the Assistant can add them to record.games
-            keybagURL = icInfoPath
-            gamesFolders = [allPodsDir]
-            if FileManager.default.fileExists(atPath: videoDir.path) { gamesFolders.append(videoDir) }
-            progress = 1.0
-            isSetupComplete = true
-            status = "Complete"
-            isDownloading = false
+            let archive = tempDir.appendingPathComponent("iPod.Games.Files.7z")
+            try data.write(to: archive)
+            try await extract(archive, keybagNear: nil)
         } catch {
             errorMessage = error.localizedDescription
             isDownloading = false
             status = "Ready"
+        }
+    }
+
+    /// Extracts `archive` and adopts the game folders it contains. `keybagNear`,
+    /// when given, is a folder that may hold `IC-Info.sidb` alongside the archive.
+    private func extract(_ archive: URL, keybagNear: URL?) async {
+        do {
+            isDownloading = true
+            status = "Extracting…"
+            errorMessage = nil
+            progress = 0.6
+
+            let extractionDir = archive.deletingLastPathComponent().appendingPathComponent("extracted")
+            try FileManager.default.createDirectory(at: extractionDir, withIntermediateDirectories: true)
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/7z")
+            proc.arguments = ["x", "-y", "-o\(extractionDir.path)", archive.path]
+            try proc.run(); proc.waitUntilExit()
+            guard proc.terminationStatus == 0 else { throw NSError(domain: "Extraction failed", code: 1) }
+
+            let allPods = extractionDir.appendingPathComponent("iPod Games Files/All iPods/iPod_Control/Games_RO")
+            guard FileManager.default.fileExists(atPath: allPods.path) else {
+                throw NSError(domain: "The archive has no games in it.", code: 2)
+            }
+            let videoPods = extractionDir.appendingPathComponent("iPod Games Files/iPod Videos (5G and 5.5G only)/iPod_Control/Games_RO")
+
+            var keybag: URL?
+            let candidates = [extractionDir.appendingPathComponent("IC-Info.sidb"), keybagNear?.appendingPathComponent("IC-Info.sidb")]
+            for candidate in candidates {
+                if let c = candidate, FileManager.default.fileExists(atPath: c.path) { keybag = c; break }
+            }
+            adopt(gamesAt: [allPods] + (FileManager.default.fileExists(atPath: videoPods.path) ? [videoPods] : []),
+                  keybag: keybag)
+        } catch {
+            errorMessage = error.localizedDescription
+            isDownloading = false
+            status = "Ready"
+        }
+    }
+
+    private func adopt(gamesAt: [URL], keybag: URL?) {
+        gamesFolders = gamesAt
+        keybagURL = keybag
+        isSetupComplete = true
+        isDownloading = false
+        progress = 1.0
+        if keybag == nil {
+            status = "Games ready. Add the keybag (IC-Info.sidb) afterwards to authorize them."
+        } else {
+            status = "Complete"
         }
     }
 }
