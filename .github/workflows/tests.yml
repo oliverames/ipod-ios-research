@@ -2,7 +2,7 @@ name: Tests
 
 on:
   push:
-    branches: [main, swift-emulator]
+    branches: [main]
     paths: ["Sources/IPodCore/**", "Sources/IPodLibrary/**", "Sources/ipodsim/**", "Tests/**", "Package.swift", "scripts/check.sh", ".github/workflows/tests.yml"]
   pull_request:
     paths: ["Sources/IPodCore/**", "Sources/IPodLibrary/**", "Sources/ipodsim/**", "Tests/**", "Package.swift", "scripts/check.sh", ".github/workflows/tests.yml"]
