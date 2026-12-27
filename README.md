@@ -36,7 +36,7 @@ Look-alike iPods copy the menus. This one emulates the hardware and lets Apple's
 
 1. [Download the latest version](https://github.com/oliverames/ipod-simulator/releases/latest). It needs a Mac with Apple silicon and macOS 27.
 2. Open the disk image and drag iPod Simulator to Applications.
-3. Open it and click New iPod. The assistant downloads the iPod software from Apple, creates an iPod and copies music from a folder you choose.
+3. Open it and click New iPod. The assistant downloads the iPod software from Apple, creates an iPod and copies music from a folder you choose. A **Preserved games** step can download the Clickwheel Games Preservation Project archive from GitHub or set up games from a folder you already have.
 
 Your files are only read, never changed. Songs without a cover of their own get it from the album's folder or from the Mac's Music app, which asks for permission the first time.
 
