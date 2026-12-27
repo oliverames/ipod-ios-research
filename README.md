@@ -54,7 +54,7 @@ Hold a key to hold the button. You can also click and drag on the iPod's own whe
 
 ## What works
 
-| | |
+| Area | What you get |
 | --- | --- |
 | Music | MP3, AAC and Apple Lossless, with album covers, playlists, podcasts and audiobooks |
 | Video | H.264 and MPEG-4 movies, checked on the 5.5G only |
