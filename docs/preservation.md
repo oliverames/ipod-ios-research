@@ -20,18 +20,38 @@ The [iPod emulator known-bugs list](https://github.com/siggifly/ipod-emulator/bl
 No firmware or game files were downloaded, extracted, uploaded, or committed. No firmware dump/decryption steps or device modifications were performed.
 ## Installing the preserved clickwheel games in the iPod Simulator
 
-The archive in Google Drive (`My Drive/Clickwheel Games`) holds the game files and the unique `IC-Info.sidb` keybag file. The games install through the iPod Simulator like any other games folder; the keybag file must also go on the iPod disk.
+The game files and the unique `IC-Info.sidb` keybag are **not** part of this repository. Download them from the [Clickwheel Games Preservation Project](https://github.com/Olsro/ipodclickwheelgamespreservationproject) (or use the copy already in Google Drive → `My Drive/Clickwheel Games`). That project also documents how the keybag works and which iPod identity it belongs to.
 
-Steps:
+### 1. Get the game folders
 
-1. Extract the game folders:
-   `./scripts/extract-games.sh "/Users/oliverames/Library/CloudStorage/GoogleDrive-oliverames@gmail.com/My Drive/Clickwheel Games" [target_dir]`
-   That expands `iPod.Games.Files.7z` into `target_dir/iPod Games Files/All iPods/iPod_Control/Games_RO` (47 games for all iPods) and `target_dir/iPod Games Files/iPod Videos (5G and 5.5G only)/iPod_Control/Games_RO` (7 video-only games), 54 in total. `iTunes.Games.Files.7z` holds the `.ipg` packages and is not needed for the emulator.
-2. Open the simulator app and create an iPod (New iPod, Apple software, name and storage).
-3. In the "Music and games" step, add the two extracted `Games_RO` folders as games folders. Both must be part of the same sync: a sync that names only some games folders removes any game on the iPod that is not in them.
-4. Sync. The games are copied onto the iPod; games with a `.sinf` license are listed as "Needs iTunes authorization".
-5. Copy the keybag file onto the iPod disk image:
-   `./scripts/copy-ic-info.sh "/Users/oliverames/Library/CloudStorage/GoogleDrive-oliverames@gmail.com/My Drive/Clickwheel Games" <disk image>`
-   The script uses the built `ipodfiles` binary to write `IC-Info.sidb` into `iPod_Control/iTunes/` on the disk image. Build the package first (`scripts/build-app.sh`).
+Extract `iPod.Games.Files.7z` (the archive that holds the ready-to-use folders):
 
-Note: `IC-Info.sidb` is unique to the iPod it was written for. To authorize the games it must match that iPod's identity (FireWire GUID and serial). The emulator's iPod serial and GUID are set per iPod; to use the archived file, the iPod record must carry the GUID the file is bound to. The archive's file was written for an iPod whose identity matches the emulator's default identity (serial `SIM0000PV9K`, GUID `0x000A_2700_0000_0001`); if the games still refuse to launch, the iPod record must be given that same GUID.
+- `iPod Games Files/All iPods/iPod_Control/Games_RO` — 47 games for all iPods
+- `iPod Games Files/iPod Videos (5G and 5.5G only)/iPod_Control/Games_RO` — 7 video-only games
+
+Total: 54 games. `iTunes.Games.Files.7z` holds the `.ipg` packages and is not needed for the emulator. If your archive lives in Drive, the helper script does the extraction for you:
+
+```sh
+./scripts/extract-games.sh "/Users/oliverames/Library/CloudStorage/GoogleDrive-oliverames@gmail.com/My Drive/Clickwheel Games" ~/ClickwheelGames
+```
+
+### 2. Install into an iPod in the Simulator app
+
+1. Create an iPod in the app (New iPod → Apple software → name and storage).
+2. In the **Music and games** step, drag the two extracted `Games_RO` folders onto the Games drop target (or use **Add Folder…**). Both folders must be part of the same sync: a sync that names only some game folders removes any game already on the iPod.
+3. **Sync**. The games are copied to `iPod_Control/games_RO`. Games with a `.sinf` licence show as "Needs iTunes authorization" until the keybag is present.
+4. **Keybag**: In **Settings → Games**, use **Add Keybag Folder…** and pick the folder that contains `IC-Info.sidb` (the archive root works). `Store.installPreservedKeybag(_:archiveDir:)` writes `IC-Info.sidb` to `iPod_Control/iTunes/` on the iPod's disk. Without the app, the same file can be written with:
+
+```sh
+./scripts/copy-ic-info.sh <archive_dir> <disk image>
+```
+
+### 3. Identity note
+
+`IC-Info.sidb` is unique to the iPod it was written for: the firmware builds the game keybag from `iEKInfo` + `IC-Info.sidb` + the device GUID/serial. The preservation archive was produced on an iPod whose identity matches a fresh simulator iPod (serial `SIM0000PV9K`, GUID `0x000A_2700_0000_0001`). If you are using an archive made for a different iPod, set that iPod record's `identity.serial` and `identity.guid` to match before copying the keybag. If games still refuse to launch, re-check the GUID first.
+
+### 4. Reproducibility for others
+
+- The repository contains **no** game data, no firmware and no keybag — only the two small helper scripts and the app support above.
+- Always download the games from the upstream Clickwheel Games Preservation Project so the source stays traceable.
+- `scripts/build-app.sh` builds the app; `scripts/copy-ic-info.sh` and `scripts/extract-games.sh` are the only maintenance scripts.

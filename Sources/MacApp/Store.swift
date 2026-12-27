@@ -27,6 +27,11 @@ struct IPodRecord: Codable, Identifiable, Equatable {
         var games: [Game] = [], skipped: [Syncer.Skipped] = [], problem: String?
     }
     var id = UUID(), name: String, model: Model, capacity: Int, identity = Machine.Identity.random()
+    init(name: String, model: Model, capacity: Int) {
+        self.name = name
+        self.model = model
+        self.capacity = capacity
+    }
     var created = Date(), lastUsed: Date?
     var music: [FolderReference] = [], games: [FolderReference] = []
     var syncsByItself = false, sync: Sync?
@@ -272,7 +277,7 @@ final class Store {
     /// (serial SIM0000PV9K, GUID 0x000A_2700_0000_0001). If it came from a different
     /// iPod, set this iPod's `identity` to match before copying.
     func installPreservedKeybag(_ id: UUID, archiveDir: URL) async throws {
-        guard let r = self[id] else { throw CocoaError(.fileNoSuchFile) }
+        guard self[id] != nil else { throw CocoaError(.fileNoSuchFile) }
         let ic = archiveDir.appendingPathComponent("IC-Info.sidb")
         guard FileManager.default.fileExists(atPath: ic.path),
               let d = try? Data(contentsOf: ic) else {

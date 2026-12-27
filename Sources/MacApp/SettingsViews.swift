@@ -158,6 +158,9 @@ private struct MusicTab: View {
 
 private struct GamesTab: View {
     @Binding var r: IPodRecord
+    @Environment(Store.self) private var store
+    @State private var pickingKeybag = false
+
     var body: some View {
         let games = r.sync?.games ?? []
         Form {
@@ -176,6 +179,22 @@ private struct GamesTab: View {
                         }
                     }
                 } header: { Text("On this iPod") }
+            }
+            if !games.isEmpty {
+                Section {
+                    Button("Add Keybag Folder\u{2026}") { pickingKeybag = true }
+                        .fileImporter(isPresented: $pickingKeybag, allowedContentTypes: [.folder], allowsMultipleSelection: false) { result in
+                            guard let urls = try? result.get(), let url = urls.first else { return }
+                            let ic = url.appendingPathComponent("IC-Info.sidb")
+                            guard FileManager.default.fileExists(atPath: ic.path) else {
+                                store.problem = "IC-Info.sidb not found in \(url.lastPathComponent)"
+                                return
+                            }
+                            Task { try? await store.installPreservedKeybag(r.id, archiveDir: url) }
+                        }
+                        .labelStyle(.iconOnly)
+                        .help("Select the archive folder that holds the game folders plus IC-Info.sidb.")
+                } header: { Text("Keybag") }
             }
             Skipped(items: r.sync?.skipped.filter { s in r.games.contains { s.path.hasPrefix($0.url.path) } } ?? [])
         }
