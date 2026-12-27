@@ -190,7 +190,10 @@ private struct GamesTab: View {
                                 store.problem = "IC-Info.sidb not found in \(url.lastPathComponent)"
                                 return
                             }
-                            Task { try? await store.installPreservedKeybag(r.id, archiveDir: url) }
+                            Task {
+                                do { try await store.installPreservedKeybag(r.id, archiveDir: url) }
+                                catch { store.problem = "The keybag was not installed: \(error.localizedDescription)." }
+                            }
                         }
                         .labelStyle(.iconOnly)
                         .help("Select the archive folder that holds the game folders plus IC-Info.sidb.")

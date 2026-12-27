@@ -76,9 +76,20 @@ struct Assistant: View {
         if step == .gamesSetup { record.games = viewModel.gamesFolders.compactMap { FolderReference($0) } }
         do {
             let id = try store.create(record)
-            store.sync(id)
             if let icInfo = viewModel.keybagURL {
-                try await store.installPreservedKeybag(id, archiveDir: icInfo)
+                do { try await store.installPreservedKeybag(id, archiveDir: icInfo) }
+                catch { store.problem = "The keybag was not installed: \(error.localizedDescription). Add it in Settings → Games." }
+            }
+            store.sync(id)
+            // Once the sync has finished, remove the staging folder and clear the
+            // record's game references so later syncs leave the iPod's games alone.
+            Task { @MainActor in
+                while store.syncs[id]?.isRunning == true { try? await Task.sleep(nanoseconds: 500_000_000) }
+                if let staging = viewModel.stagingRoot {
+                    try? FileManager.default.removeItem(at: staging)
+                    viewModel.stagingRoot = nil
+                }
+                store.edit(id) { $0.games = [] }
             }
             dismiss()
             created(id)
