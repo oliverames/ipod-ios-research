@@ -11,6 +11,7 @@ final class PreservedGamesSetup {
     var errorMessage: String?
     var isSetupComplete = false
     var gamesFolders: [URL] = []
+    var keybagURL: URL?
 
     private let releaseURL = URL(string: "https://github.com/Olsro/ipodclickwheelgamespreservationproject/releases/download/version16/iPod.Games.Files.7z")!
 
@@ -30,11 +31,41 @@ final class PreservedGamesSetup {
         let archive7z = url.appendingPathComponent("iPod.Games.Files.7z")
         let icInfo = url.appendingPathComponent("IC-Info.sidb")
 
+        // Case 1: folder contains the archive (7z) to extract
         if FileManager.default.fileExists(atPath: archive7z.path) {
             startDownloadFromLocal(at: archive7z, icInfo: icInfo)
-        } else {
-            errorMessage = "Selected folder does not contain iPod.Games.Files.7z"
+            return
         }
+
+        // Case 2: folder already contains extracted games and keybag
+        let allPods = url.appendingPathComponent("iPod Games Files/All iPods/iPod_Control/Games_RO")
+        let videoPods = url.appendingPathComponent("iPod Games Files/iPod Videos (5G and 5.5G only)/iPod_Control/Games_RO")
+        let icInfoInArchive = url.appendingPathComponent("IC-Info.sidb")
+
+        if FileManager.default.fileExists(atPath: allPods.path) &&
+           (FileManager.default.fileExists(atPath: icInfoInArchive.path) ||
+            FileManager.default.fileExists(atPath: icInfo.path)) {
+            // Use already-extracted folders
+            gamesFolders = [allPods]
+            if FileManager.default.fileExists(atPath: videoPods.path) { gamesFolders.append(videoPods) }
+            keybagURL = FileManager.default.fileExists(atPath: icInfoInArchive.path) ? icInfoInArchive : icInfo
+            isSetupComplete = true
+            status = "Complete"
+            isDownloading = false
+            return
+        }
+
+        // Case 3: folder is one of the Games_RO folders themselves
+        if url.lastPathComponent == "Games_RO" {
+            gamesFolders = [url]
+            keybagURL = nil
+            isSetupComplete = true
+            status = "Complete"
+            isDownloading = false
+            return
+        }
+
+        errorMessage = "Selected folder does not contain iPod.Games.Files.7z or extracted Games_RO folders"
     }
 
     private func startDownloadFromLocal(at archive7z: URL, icInfo: URL) {
@@ -70,6 +101,7 @@ final class PreservedGamesSetup {
                 throw NSError(domain: "Missing game folders or keybag in the archive", code: 2)
             }
 
+            keybagURL = icInfo
             gamesFolders = [allPodsDir]
             if FileManager.default.fileExists(atPath: videoDir.path) { gamesFolders.append(videoDir) }
 
@@ -121,6 +153,7 @@ final class PreservedGamesSetup {
                 throw NSError(domain: "Missing game folders or keybag in the archive", code: 2)
             }
             // 5. Save the folder references so the Assistant can add them to record.games
+            keybagURL = icInfoPath
             gamesFolders = [allPodsDir]
             if FileManager.default.fileExists(atPath: videoDir.path) { gamesFolders.append(videoDir) }
             progress = 1.0

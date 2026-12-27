@@ -43,7 +43,7 @@ struct Assistant: View {
                 Button("Cancel") { download?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
                 if step != .model { Button("Back") { step = Step(rawValue: step.rawValue - 1)! } }
-                Button(step == .gamesSetup ? "Create" : "Continue", action: next).keyboardShortcut(.defaultAction).disabled(!ready)
+                Button(step == .gamesSetup ? "Create" : "Continue", action: { Task { await next() } }).keyboardShortcut(.defaultAction).disabled(!ready)
             }.padding(20)
         }
         .frame(width: 620, height: 500)
@@ -63,7 +63,7 @@ struct Assistant: View {
         guard record.name == suggested || suggested.isEmpty else { return }
         suggested = store.freeName("iPod " + record.model.rawValue); record.name = suggested
     }
-    private func next() {
+    private func next() async {
         problem = nil
         if step == .model { nameIt() }
         if let n = Step(rawValue: step.rawValue + 1) {
@@ -77,6 +77,9 @@ struct Assistant: View {
         do {
             let id = try store.create(record)
             store.sync(id)
+            if let icInfo = viewModel.keybagURL {
+                try await store.installPreservedKeybag(id, archiveDir: icInfo)
+            }
             dismiss()
             created(id)
         } catch { problem = error.localizedDescription }

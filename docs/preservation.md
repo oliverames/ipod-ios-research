@@ -53,5 +53,8 @@ Total: 54 games. `iTunes.Games.Files.7z` holds the `.ipg` packages and is not ne
 ### 4. Reproducibility for others
 
 - The repository contains **no** game data, no firmware and no keybag — only the two small helper scripts and the app support above.
+- **One-click setup**: The iPod Simulator app now includes a "Games Setup" step that lets you either:
+  - **Download All Games**: Automatically downloads the latest Clickwheel Games Preservation Project ZIP from GitHub, extracts it, creates a fresh 5.5G disk image, copies the two `Games_RO` folders and `IC-Info.sidb` to the appropriate locations, and sets up the keybag.
+  - **Manual Setup**: Opens a file picker so you can select an existing archive folder containing the games and keybag (useful if you already have the files from Google Drive).
 - Always download the games from the upstream Clickwheel Games Preservation Project so the source stays traceable.
 - `scripts/build-app.sh` builds the app; `scripts/copy-ic-info.sh` and `scripts/extract-games.sh` are the only maintenance scripts.
