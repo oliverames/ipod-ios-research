@@ -13,7 +13,7 @@ Later: an iPhone app. The core has no Mac dependencies, but speed, distribution 
 - MIT licence, public repository, and a ready-made Mac download.
 - Firmware comes only from Apple and is never patched. No copy protection is removed or worked around.
 - The window shows the whole iPod, with an option to hide the wheel.
-- No more interface pictures for now.
+- The README shows a few pictures of the running firmware, with sample data only. The full picture sets stay out of the repository.
 
 ## Dead ends
 
