@@ -5,7 +5,7 @@
 <h1 align="center">iPod Simulator</h1>
 
 <p align="center">
-  <strong>The iPod Video, running Apple's original software on your Mac</strong>
+  <strong>An iPod emulator for the Mac that runs Apple's original iPod Video software, click wheel and all</strong>
 </p>
 
 <p align="center">
@@ -22,15 +22,42 @@
   <a href="https://www.buymeacoffee.com/oliverames"><img src="https://img.shields.io/badge/Buy_Me_a_Coffee-support-f5a542?style=flat-square&logo=buy-me-a-coffee&logoColor=white" alt="Buy Me a Coffee"></a>
 </p>
 
----
+<p align="center">
+  <a href="https://github.com/oliverames/ipod-simulator/releases/latest"><strong>Download for Mac</strong></a>
+  &bull; <a href="#get-started">Get started</a>
+  &bull; <a href="#controls">Controls</a>
+  &bull; <a href="#what-works">What works</a>
+  &bull; <a href="docs/emulator.md">How it works</a>
+</p>
 
-iPod Simulator puts an iPod Video on your Mac, with a click wheel you can turn and your own music on it. The menus, clock, player and built-in games on its screen are Apple's own firmware, running unmodified.
+<p align="center">
+  <img src="docs/images/hero.png" width="900" alt="Three iPods running in iPod Simulator: a white one showing photo thumbnails, a black one playing a song, and a white one running Brick">
+</p>
+
+iPod Simulator puts an iPod Video on your Mac, with a click wheel you can turn and your own music on it. Everything on the iPod's screen comes from Apple's own firmware, running unmodified on emulated hardware: the menus, the clock, the player, even Brick.
 
 It supports the fifth-generation iPod of 2005 (5G) and the enhanced model of 2006 (5.5G), both with software 1.3.
 
+## See it work
+
+<p align="center">
+  <img src="docs/images/demo.gif" width="380" alt="Turning the click wheel through Music and Artists to an album, then playing a song and showing its cover">
+</p>
+
+| | | |
+| :---: | :---: | :---: |
+| <img src="docs/images/music.png" width="260" alt="The Music menu"><br>Music | <img src="docs/images/photos.png" width="260" alt="Photo thumbnails"><br>Photos | <img src="docs/images/video.png" width="260" alt="A movie playing full screen"><br>Video |
+| <img src="docs/images/calendar.png" width="260" alt="The month view in Calendars"><br>Calendars | <img src="docs/images/solitaire.png" width="260" alt="Solitaire"><br>Solitaire | <img src="docs/images/music-quiz.png" width="260" alt="Music Quiz, naming a song from the library"><br>Music Quiz |
+
+Hide the wheel and the screen gets bigger, which suits Parachute well:
+
+<p align="center">
+  <img src="docs/images/parachute.png" width="560" alt="Parachute in the iPod Simulator window with the wheel hidden">
+</p>
+
 ## Why this exists
 
-Look-alike iPods copy the menus. This one emulates the hardware and lets Apple's software do the rest, so the lists scroll, the wheel speeds up and the screens behave as the original firmware decides. As the players themselves wear out, that is a way to keep using the real thing and to study how it worked.
+Look-alike iPods copy the menus. This one emulates the hardware and lets Apple's software do the rest, so the lists scroll, the wheel speeds up and the screens behave the way the original firmware decides. The players themselves are wearing out, and this is a way to keep using the real software and to study how it worked.
 
 ## Get started
 
@@ -59,7 +86,8 @@ Hold a key to hold the button. You can also click and drag on the iPod's own whe
 | Music | MP3, AAC and Apple Lossless, with album covers, playlists, podcasts and audiobooks |
 | Video | H.264 and MPEG-4 movies, checked on the 5.5G only |
 | Photos | Albums and slideshows, checked on the 5.5G only |
-| Extras | Contacts, calendars, notes and the built-in games |
+| Built-in games | Brick, Music Quiz, Parachute and Solitaire |
+| Extras | Contacts, calendars, notes, clocks and the stopwatch |
 | The iPod itself | Settings, suspend and resume, a black or white finish |
 
 **Not working:**
@@ -89,9 +117,11 @@ The tests cover the core and the library, need no firmware, and run on GitHub: `
 
 More: [how it works and what it simplifies](docs/emulator.md), [plan and decisions](docs/plan.md), [open questions](docs/open-questions.md), and the [October research](docs/project-comparison.md) that came first.
 
+Found a bug, or something that doesn't behave like the iPod you remember? [Open an issue](https://github.com/oliverames/ipod-simulator/issues/new). And if this brought back a good memory, a star helps other people find it.
+
 ## Apple's software and your files
 
-Firmware, disk images, games, screenshots and personal data stay out of this repository. The app gets firmware only from Apple.
+Firmware, disk images, games and personal data stay out of this repository. The app gets firmware only from Apple. The pictures on this page show the running firmware with a made-up sample library.
 
 ## Credits
 
