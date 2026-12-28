@@ -2,7 +2,7 @@
 # Extract the preserved clickwheel games from the Google Drive archive.
 # Usage: ./extract-games.sh <archive_dir> [target_dir]
 #   archive_dir  directory that holds iPod.Games.Files.7z,
-#                e.g. "/Users/oliverames/Library/CloudStorage/GoogleDrive-oliverames@gmail.com/My Drive/Originals/iPod Games"
+#                e.g. "/Users/oliverames/Library/CloudStorage/GoogleDrive-oliverames@gmail.com/My Drive/Game and Firmware Originals/iPod Games"
 #   target_dir   where to place the extracted game folders.
 #
 # Produces:
