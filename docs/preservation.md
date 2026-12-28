@@ -20,7 +20,7 @@ The [iPod emulator known-bugs list](https://github.com/siggifly/ipod-emulator/bl
 No firmware or game files were downloaded, extracted, uploaded, or committed. No firmware dump/decryption steps or device modifications were performed.
 ## Installing the preserved clickwheel games in the iPod Simulator
 
-The game files and the unique `IC-Info.sidb` keybag are **not** part of this repository. Download them from the [Clickwheel Games Preservation Project](https://github.com/Olsro/ipodclickwheelgamespreservationproject) (or use the copy already in Google Drive → `My Drive/Clickwheel Games`). That project also documents how the keybag works and which iPod identity it belongs to.
+The game files and the unique `IC-Info.sidb` keybag are **not** part of this repository. Download them from the [Clickwheel Games Preservation Project](https://github.com/Olsro/ipodclickwheelgamespreservationproject) (or use the copy already in Google Drive → `My Drive/Originals/iPod Games`). That project also documents how the keybag works and which iPod identity it belongs to.
 
 ### 1. Get the game folders
 
@@ -32,7 +32,7 @@ Extract `iPod.Games.Files.7z` (the archive that holds the ready-to-use folders):
 Total: 54 games. `iTunes.Games.Files.7z` holds the `.ipg` packages and is not needed for the emulator. If your archive lives in Drive, the helper script does the extraction for you:
 
 ```sh
-./scripts/extract-games.sh "/Users/oliverames/Library/CloudStorage/GoogleDrive-oliverames@gmail.com/My Drive/Clickwheel Games" ~/ClickwheelGames
+./scripts/extract-games.sh "/Users/oliverames/Library/CloudStorage/GoogleDrive-oliverames@gmail.com/My Drive/Originals/iPod Games" ~/ClickwheelGames
 ```
 
 ### 2. Install into an iPod in the Simulator app

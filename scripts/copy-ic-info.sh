@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copy the unique IC-Info.sidb keybag file onto the iPod disk at iPod_Control/iTunes/.
 # Usage: ./copy-ic-info.sh <archive_dir> <disk image>
-#   archive_dir  directory that holds IC-Info.sidb, e.g. ".../My Drive/Clickwheel Games"
+#   archive_dir  directory that holds IC-Info.sidb, e.g. ".../My Drive/Originals/iPod Games"
 #   disk image   path to the iPod disk image
 
 ARCHIVE_DIR="${1:-}"
