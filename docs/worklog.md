@@ -19,7 +19,8 @@ Newest first. "Seen" means seen on the emulated screen or in the app.
 ## Known gaps
 
 - Movies have not been checked on the 5G.
-- Purchased games are listed but the firmware refuses to open them.
+- iTunes Store games are listed but stay locked without a matching keybag file. The app can install one, but does not include it.
+- Movies and photos cannot be added in the app ([#10](https://github.com/oliverames/ipod-simulator/issues/10)).
 - Photos have not been checked on the 5G.
 - About shows no model number.
 - The emulated iPod does not sleep.

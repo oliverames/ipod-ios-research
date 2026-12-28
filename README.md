@@ -83,19 +83,22 @@ Hold a key to hold the button. You can also click and drag on the iPod's own whe
 
 | Area | What you get |
 | --- | --- |
-| Music | MP3, AAC and Apple Lossless, with album covers, playlists, podcasts and audiobooks |
-| Video | H.264 and MPEG-4 movies, checked on the 5.5G only |
-| Photos | Albums and slideshows, checked on the 5.5G only |
+| Music | MP3, AAC and Apple Lossless with album covers. FLAC, WAV and AIFF are converted to AAC as they're copied. |
+| Movies | H.264 and MPEG-4, tested on the 5.5G. You can't add them in the app yet. |
+| Photos | Albums and slideshows, tested on the 5.5G. You can't add them in the app yet. |
 | Built-in games | Brick, Music Quiz, Parachute and Solitaire |
+| iTunes Store games | Copied and listed, but locked without a matching keybag file (see below) |
 | Extras | Contacts, calendars, notes, clocks and the stopwatch |
-| The iPod itself | Settings, suspend and resume, a black or white finish |
+| The iPod itself | Settings, suspend and resume, a white, black or Liquid Glass finish |
 
-**Not working:**
+**Good to know:**
 
-- **Games bought from the iTunes Store** are listed, but the firmware refuses to open them. This project does not work around their copy protection.
+- **The app copies music and games.** Adding movies and photos during setup is [planned](https://github.com/oliverames/ipod-simulator/issues/10). For now they need the `ipodfiles` command line tool in this repository.
+- **Games from the iTunes Store** only open if the iPod has a keybag file, `IC-Info.sidb`, that matches it. The app can install one you already have, but neither this project nor the Preserved games download includes it. Without it, the games show up in the menu and won't start.
+- **Unpacking the Preserved games download** needs 7-Zip, which you can get with `brew install 7zip`.
 - **The iPod classic** is [not possible yet](docs/open-questions.md), because its software is encrypted with a key inside the chip.
 
-The [worklog](docs/worklog.md) has the details and known gaps.
+The [worklog](docs/worklog.md) and the [open issues](https://github.com/oliverames/ipod-simulator/issues) have the details and known gaps.
 
 ## Build it yourself
 
